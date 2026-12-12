@@ -40,8 +40,22 @@ namespace PlaytestAI.Movement
             _capsule = GetComponent<CapsuleCollider>();
             _rb.constraints = RigidbodyConstraints.FreezeRotation;
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
+            // Frictionless capsule, like real character controllers. With default friction a
+            // bot pressed against a wall sticks to it and cannot jump up, which showed up in
+            // benchmarks as hundreds of false "stuck" findings at platform sides.
+            _capsule.sharedMaterial = NoFriction;
             _spawn = transform.position;
         }
+
+        static PhysicsMaterial _noFriction;
+
+        static PhysicsMaterial NoFriction => _noFriction ??= new PhysicsMaterial("BotNoFriction")
+        {
+            dynamicFriction = 0f,
+            staticFriction = 0f,
+            frictionCombine = PhysicsMaterialCombine.Minimum,
+            bounceCombine = PhysicsMaterialCombine.Minimum,
+        };
 
         void OnEnable()
         {
@@ -104,6 +118,17 @@ namespace PlaytestAI.Movement
             transform.position = _spawn;
             Log("respawn");
             Respawned?.Invoke();
+        }
+
+        /// <summary>
+        /// Move without logging a respawn (ML-Agents episode resets while training, when no
+        /// telemetry is recorded).
+        /// </summary>
+        public void Teleport(Vector3 position)
+        {
+            _rb.linearVelocity = Vector3.zero;
+            _rb.position = position;
+            transform.position = position;
         }
 
         public void Log(string eventName)

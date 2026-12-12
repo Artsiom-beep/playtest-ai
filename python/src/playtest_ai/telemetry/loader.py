@@ -8,7 +8,15 @@ from pathlib import Path
 import duckdb
 import polars as pl
 
-from playtest_ai.telemetry.schema import SCHEMA_VERSION, Event, Frame, Meta, PlantedBug, parse_line
+from playtest_ai.telemetry.schema import (
+    SCHEMA_VERSION,
+    Event,
+    Frame,
+    Meta,
+    PlantedBug,
+    VisibleBox,
+    parse_line,
+)
 
 TELEMETRY_FILE = "telemetry.jsonl"
 
@@ -17,6 +25,7 @@ TELEMETRY_FILE = "telemetry.jsonl"
 class RunData:
     meta: Meta
     planted_bugs: list[PlantedBug]
+    visible_boxes: list[VisibleBox]
     frames: pl.DataFrame  # columns: t, bot_id, x, y, z, vx, vy, vz, grounded, ix, iz, jump, fps
     events: pl.DataFrame  # columns: t, bot_id, name
 
@@ -33,6 +42,7 @@ def load_run(path: Path) -> RunData:
     file = path / TELEMETRY_FILE if path.is_dir() else path
     meta: Meta | None = None
     bugs: list[PlantedBug] = []
+    boxes: list[VisibleBox] = []
     frames: list[Frame] = []
     events: list[Event] = []
 
@@ -48,6 +58,8 @@ def load_run(path: Path) -> RunData:
                 meta = rec
             elif isinstance(rec, PlantedBug):
                 bugs.append(rec)
+            elif isinstance(rec, VisibleBox):
+                boxes.append(rec)
             elif isinstance(rec, Frame):
                 frames.append(rec)
             else:
@@ -98,4 +110,6 @@ def load_run(path: Path) -> RunData:
         },
         schema={"t": pl.Float64, "bot_id": pl.Utf8, "name": pl.Utf8},
     )
-    return RunData(meta=meta, planted_bugs=bugs, frames=frame_df, events=event_df)
+    return RunData(
+        meta=meta, planted_bugs=bugs, visible_boxes=boxes, frames=frame_df, events=event_df
+    )

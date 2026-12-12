@@ -180,4 +180,7 @@ MonoBehaviour:
     m_Extent: {x: 19, y: 5, z: 19}
   jumpChancePerSecond: 0.15
   retargetAfterSeconds: 8
+  jumpWhenBlockedAfter: 0.6
+  retargetWhenBlockedAfter: 1.2
+  giveUpAfter: 15
   seed: 0

@@ -23,7 +23,7 @@ namespace PlaytestAI.Tests
         {
             var kinds = _arena.GetComponentsInChildren<PlantedBug>().Select(b => b.kind).OrderBy(k => k).ToArray();
             CollectionAssert.AreEqual(
-                new[] { PlantedBugKind.StuckCorner, PlantedBugKind.ColliderHole, PlantedBugKind.InvisibleWall, PlantedBugKind.PhysicsSpike },
+                new[] { PlantedBugKind.StuckTrap, PlantedBugKind.ColliderHole, PlantedBugKind.InvisibleWall, PlantedBugKind.PhysicsSpike, PlantedBugKind.PerfHotspot },
                 kinds);
         }
 
@@ -44,13 +44,46 @@ namespace PlaytestAI.Tests
         }
 
         [Test]
+        public void StuckTrap_IsDeeperThanJumpHeight()
+        {
+            var floor = _arena.GetComponentsInChildren<Transform>().First(t => t.name == "Pit_Floor");
+            var pitFloorTop = floor.GetComponent<Renderer>().bounds.max.y;
+            // BotMotor jump: v = 6 m/s -> h = v^2 / 2g ~ 1.83 m. The pit must be deeper.
+            Assert.That(0f - pitFloorTop, Is.GreaterThan(2.5f));
+        }
+
+        [Test]
+        public void Platforms_HaveNoGapUnderneath()
+        {
+            // Regression test: floating slabs let bots wedge under their edges (found by the
+            // Phase 1 benchmark). A ray cast upward from just above the floor starts inside a
+            // solid platform and hits nothing; under a floating slab it would hit the slab.
+            Physics.SyncTransforms();
+            var platforms = _arena.transform.Find("Platforms");
+            foreach (Transform p in platforms)
+            {
+                var b = p.GetComponent<Collider>().bounds;
+                for (var x = b.min.x + 0.3f; x < b.max.x; x += 0.5f)
+                for (var z = b.min.z + 0.3f; z < b.max.z; z += 0.5f)
+                {
+                    if (!p.GetComponent<Collider>().Raycast(new Ray(new Vector3(x, 10f, z), Vector3.down), out _, 20f))
+                        continue; // outside the (rotated) platform's footprint
+                    var hitFromBelow = Physics.Raycast(new Vector3(x, 0.05f, z), Vector3.up, out var hit, 5f)
+                                       && hit.collider.transform.IsChildOf(platforms);
+                    Assert.IsFalse(hitFromBelow, $"{p.name} has a gap underneath at ({x:0.0}, {z:0.0})");
+                }
+            }
+        }
+
+        [Test]
         public void BugMarkers_MatchDocumentedPositions()
         {
             var bugs = _arena.GetComponentsInChildren<PlantedBug>().ToDictionary(b => b.kind, b => b.transform.position);
-            Assert.That(Vector3.Distance(bugs[PlantedBugKind.StuckCorner], ArenaBuilder.StuckCorner), Is.LessThan(0.01f));
+            Assert.That(Vector3.Distance(bugs[PlantedBugKind.StuckTrap], ArenaBuilder.StuckTrap), Is.LessThan(0.01f));
             Assert.That(Vector3.Distance(bugs[PlantedBugKind.ColliderHole], ArenaBuilder.ColliderHole), Is.LessThan(0.01f));
             Assert.That(Vector3.Distance(bugs[PlantedBugKind.InvisibleWall], ArenaBuilder.InvisibleWall), Is.LessThan(0.01f));
             Assert.That(Vector3.Distance(bugs[PlantedBugKind.PhysicsSpike], ArenaBuilder.PhysicsSpike), Is.LessThan(0.1f));
+            Assert.That(Vector3.Distance(bugs[PlantedBugKind.PerfHotspot], ArenaBuilder.PerfHotspot), Is.LessThan(0.01f));
         }
     }
 }

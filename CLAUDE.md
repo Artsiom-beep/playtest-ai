@@ -21,6 +21,10 @@ this to AI agents. The same data trains NPCs (ML-Agents: BC + GAIL, then PPO).
 ```powershell
 cd python; uv sync; uv run pytest; uv run ruff check .; uv run ruff format .
 uv run playtest-ai synth --run-id demo; uv run playtest-ai analyze demo
+# Headless playtest server + benchmark (Detector changes: rescore stored runs, no Unity needed):
+& "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
+uv run playtest-ai benchmark <name> --seeds 5 --bots 16 --duration 120 --time-scale 5
+uv run playtest-ai benchmark <new_name> --rescore <old_name>
 # Unity tests (Editor must be closed):
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -runTests -testPlatform EditMode -testResults results.xml
 ```

@@ -1,5 +1,6 @@
-using PlaytestAI.Movement;
 using PlaytestAI.Bots;
+using PlaytestAI.Movement;
+using PlaytestAI.Session;
 using Unity.MLAgents;
 using Unity.MLAgents.Actuators;
 using Unity.MLAgents.Sensors;
@@ -30,18 +31,37 @@ namespace PlaytestAI.Npc
         public bool scriptedTeacher = true;
 
         BotMotor _motor;
-        Rigidbody _leaderBody;
+        BotMotor _leaderMotor;
 
         public override void Initialize()
         {
             _motor = GetComponent<BotMotor>();
             _motor.Respawned += OnFell;
-            if (leader != null) _leaderBody = leader.GetComponent<Rigidbody>();
+            if (leader != null) SetLeader(leader.GetComponent<BotMotor>());
+        }
+
+        /// <summary>Follow this bot. When the leader respawns, the NPC is put back next to it.</summary>
+        public void SetLeader(BotMotor leaderMotor)
+        {
+            if (_leaderMotor != null) _leaderMotor.Respawned -= OnLeaderRespawned;
+            _leaderMotor = leaderMotor;
+            leader = leaderMotor != null ? leaderMotor.transform : null;
+            if (_leaderMotor != null) _leaderMotor.Respawned += OnLeaderRespawned;
         }
 
         void OnDestroy()
         {
             if (_motor != null) _motor.Respawned -= OnFell;
+            if (_leaderMotor != null) _leaderMotor.Respawned -= OnLeaderRespawned;
+        }
+
+        public override void OnEpisodeBegin()
+        {
+            // Training only: start each episode next to the leader. In playtests the NPC keeps
+            // its position, so telemetry has no teleports.
+            var session = PlaytestSession.Current;
+            if (session != null && session.Training && leader != null)
+                _motor.Teleport(leader.position + new Vector3(-2f, 0.2f, 0f));
         }
 
         public override void CollectObservations(VectorSensor sensor)
@@ -50,7 +70,7 @@ namespace PlaytestAI.Npc
             sensor.AddObservation(toLeader / 20f);                                                   // 3
             sensor.AddObservation(_motor.Velocity / _motor.moveSpeed);                               // 3
             sensor.AddObservation(_motor.Grounded ? 1f : 0f);                                        // 1
-            var lv = _leaderBody != null ? _leaderBody.linearVelocity : Vector3.zero;
+            var lv = _leaderMotor != null ? _leaderMotor.Velocity : Vector3.zero;
             sensor.AddObservation(lv / _motor.moveSpeed);                                            // 3
         }
 
@@ -69,6 +89,13 @@ namespace PlaytestAI.Npc
         {
             AddReward(-1f);
             EndEpisode();
+        }
+
+        void OnLeaderRespawned()
+        {
+            // Not the NPC's fault: end the episode without a penalty and rejoin the leader.
+            EpisodeInterrupted();
+            if (leader != null) _motor.Teleport(leader.position + new Vector3(-2f, 0.2f, 0f));
         }
 
         public override void Heuristic(in ActionBuffers actionsOut)

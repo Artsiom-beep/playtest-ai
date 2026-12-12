@@ -10,23 +10,49 @@ using UnityEngine.TestTools;
 namespace PlaytestAI.Tests
 {
     /// <summary>
-    /// End-to-end: load TestArena, let random bots play, check the telemetry file.
-    /// Leaves data/runs/playmode_smoke/ behind so the Python side can analyse real Unity data:
+    /// End-to-end: load TestArena, let bots play, check the telemetry file.
+    /// Leaves data/runs/playmode_*/ behind so the Python side can analyse real Unity data:
     ///   cd python; uv run playtest-ai analyze playmode_smoke
     /// Requires the scene (menu PlaytestAI > Build Test Arena).
     /// </summary>
     public class PlaytestRunTests
     {
-        const string RunId = "playmode_smoke";
-        const int Bots = 8;
-        const float DurationS = 30f;
         const float TimeScale = 3f;
 
         [UnityTest, Timeout(120000)]
         public IEnumerator RandomBots_WriteValidTelemetry()
         {
+            const int bots = 8;
+            const float duration = 30f;
+            string[] lines = null;
+            yield return Run(new PlaytestRequest { run_id = "playmode_smoke", bots = bots, duration_s = duration, bot_type = "random" },
+                l => lines = l);
+
+            StringAssert.StartsWith("{\"type\":\"meta\"", lines[0]);
+            Assert.AreEqual(5, lines.Count(l => l.StartsWith("{\"type\":\"planted_bug\"")));
+            var frames = lines.Count(l => l.StartsWith("{\"type\":\"frame\""));
+            // 10 Hz * duration * bots, with slack for timing.
+            Assert.That(frames, Is.GreaterThan(bots * duration * 10f * 0.8f));
+        }
+
+        [UnityTest, Timeout(120000)]
+        public IEnumerator NpcTeacher_SpawnsLeaderAndCompanionPairs()
+        {
+            string[] lines = null;
+            yield return Run(new PlaytestRequest { run_id = "playmode_npc", bots = 2, duration_s = 10f, bot_type = "npc_teacher" },
+                l => lines = l);
+
+            var frames = lines.Where(l => l.StartsWith("{\"type\":\"frame\"")).ToArray();
+            foreach (var id in new[] { "leader_00", "npc_00", "leader_01", "npc_01" })
+                Assert.That(frames.Any(f => f.Contains($"\"bot_id\":\"{id}\"")), $"no frames for {id}");
+            StringAssert.Contains("\"bot_count\":4", lines[0]);
+        }
+
+        static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines)
+        {
 #if UNITY_EDITOR
-            var req = new PlaytestRequest { run_id = RunId, bots = Bots, duration_s = DurationS, bot_type = "random" };
+            req.time_scale = TimeScale;
+            req.seed = 1;
             var pending = PlaytestPaths.PendingRequestFile;
             Directory.CreateDirectory(Path.GetDirectoryName(pending));
             File.WriteAllText(pending, JsonUtility.ToJson(req));
@@ -34,25 +60,19 @@ namespace PlaytestAI.Tests
             Assert.Ignore("Editor-only: uses the bridge request file.");
 #endif
             PlaytestSession.SuppressStop = true;
-            Time.timeScale = TimeScale;
             try
             {
                 SceneManager.LoadScene("TestArena");
                 yield return null;
-                var deadline = Time.realtimeSinceStartup + DurationS / TimeScale + 30f;
+                var deadline = Time.realtimeSinceStartup + req.duration_s / TimeScale + 30f;
                 while ((PlaytestSession.Current == null || !PlaytestSession.Current.IsFinished)
                        && Time.realtimeSinceStartup < deadline)
                     yield return null;
 
                 Assert.IsTrue(PlaytestSession.Current != null && PlaytestSession.Current.IsFinished, "run did not finish");
-                var file = Path.Combine(PlaytestPaths.RunsDir, RunId, "telemetry.jsonl");
+                var file = Path.Combine(PlaytestPaths.RunsDir, req.run_id, "telemetry.jsonl");
                 Assert.IsTrue(File.Exists(file), file);
-                var lines = File.ReadAllLines(file);
-                StringAssert.StartsWith("{\"type\":\"meta\"", lines[0]);
-                Assert.AreEqual(4, lines.Count(l => l.StartsWith("{\"type\":\"planted_bug\"")));
-                var frames = lines.Count(l => l.StartsWith("{\"type\":\"frame\""));
-                // 10 Hz * duration * bots, with slack for timing.
-                Assert.That(frames, Is.GreaterThan(Bots * DurationS * 10f * 0.8f));
+                onLines(File.ReadAllLines(file));
             }
             finally
             {

@@ -10,7 +10,7 @@ namespace PlaytestAI.Telemetry
     /// </summary>
     public static class TelemetryJson
     {
-        public const int SchemaVersion = 1;
+        public const int SchemaVersion = 2;
 
         public static string Meta(string runId, string scene, string build, string startedAtIso,
             float tickHz, int botCount, float killY)
@@ -26,6 +26,13 @@ namespace PlaytestAI.Telemetry
         {
             return "{\"type\":\"planted_bug\",\"bug_id\":" + Str(bugId) + ",\"kind\":" + Str(kind) +
                    ",\"center\":" + Vec(center) + ",\"radius\":" + Num(radius) + "}";
+        }
+
+        /// <summary>Axis-aligned bounds of something the player can see (a Renderer).</summary>
+        public static string VisibleBox(string name, Vector3 min, Vector3 max)
+        {
+            return "{\"type\":\"visible_box\",\"name\":" + Str(name) + ",\"min\":" + Vec(min) +
+                   ",\"max\":" + Vec(max) + "}";
         }
 
         public static string Frame(float t, string botId, Vector3 pos, Vector3 vel, bool grounded,

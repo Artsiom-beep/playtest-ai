@@ -36,7 +36,10 @@ namespace PlaytestAI.Editor.Bridge
             EditorApplication.update += Pump;
             AssemblyReloadEvents.beforeAssemblyReload += Stop;
             EditorApplication.quitting += Stop;
-            if (EditorPrefs.GetBool(EnabledKey, true) && !Application.isBatchMode) Start();
+            // In batch mode the bridge is off unless "-playtestBridge" is passed: that turns a
+            // headless Editor into a playtest server (CI, benchmarks, overnight runs).
+            var headlessServer = Array.IndexOf(Environment.GetCommandLineArgs(), "-playtestBridge") >= 0;
+            if (headlessServer || (!Application.isBatchMode && EditorPrefs.GetBool(EnabledKey, true))) Start();
         }
 
         [MenuItem(MenuPath)]
@@ -118,6 +121,7 @@ namespace PlaytestAI.Editor.Bridge
                 string body;
                 using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8)) body = reader.ReadToEnd();
                 var req = JsonUtility.FromJson<PlaytestRequest>(body);
+            req.training = false; // training runs in the standalone player, never via the bridge
                 if (req == null || string.IsNullOrEmpty(req.run_id))
                 {
                     Reply(ctx, 400, "{\"error\":\"run_id is required\"}");

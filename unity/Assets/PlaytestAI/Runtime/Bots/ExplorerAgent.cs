@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using PlaytestAI.Movement;
+using PlaytestAI.Session;
 using Unity.MLAgents;
 using Unity.MLAgents.Actuators;
 using Unity.MLAgents.Sensors;
@@ -12,24 +13,27 @@ namespace PlaytestAI.Bots
     /// exploration), on top of ML-Agents' curiosity module (see python/training/configs).
     /// An explorer that covers the map well finds more bugs than <see cref="RandomWalkerBot"/>.
     ///
-    /// Behavior name: "Explorer". Observations: 8 floats + RayPerceptionSensor3D (added by ArenaBuilder).
+    /// Behavior name: "Explorer". Observations: 12 floats + RayPerceptionSensor3D (added by ArenaBuilder).
     /// Actions: 2 continuous (move x, z) + 1 discrete branch of size 2 (jump).
-    ///
-    /// TODO(roadmap phase 4): train, then compare map coverage vs RandomWalkerBot in the README.
     /// </summary>
     [RequireComponent(typeof(BotMotor))]
     public class ExplorerAgent : Agent
     {
         public const string BehaviorName = "Explorer";
-        public const int ObservationSize = 8;
+        public const int ObservationSize = 12;
 
         public float cellSize = 2f;
         public float arenaHalfSize = 20f;
         public float novelCellReward = 0.05f;
-        public float fallPenalty = -1f;
+        public float fallPenalty = -0.5f;
 
         BotMotor _motor;
         readonly Dictionary<Vector2Int, int> _visits = new Dictionary<Vector2Int, int>();
+
+        static readonly Vector2Int[] Neighbours =
+        {
+            new Vector2Int(2, 0), new Vector2Int(-2, 0), new Vector2Int(0, 2), new Vector2Int(0, -2),
+        };
 
         public override void Initialize()
         {
@@ -45,9 +49,18 @@ namespace PlaytestAI.Bots
         public override void OnEpisodeBegin()
         {
             _visits.Clear();
+            // Training only: start each episode at a random spawn so the policy sees the whole map.
+            var session = PlaytestSession.Current;
+            if (session != null && session.Training) _motor.Teleport(session.RandomSpawnPoint());
         }
 
         Vector2Int Cell(Vector3 p) => new Vector2Int(Mathf.FloorToInt(p.x / cellSize), Mathf.FloorToInt(p.z / cellSize));
+
+        float Novelty(Vector2Int cell)
+        {
+            _visits.TryGetValue(cell, out var n);
+            return 1f / Mathf.Sqrt(n + 1f);
+        }
 
         public override void CollectObservations(VectorSensor sensor)
         {
@@ -55,8 +68,9 @@ namespace PlaytestAI.Bots
             sensor.AddObservation(p / arenaHalfSize);                       // 3
             sensor.AddObservation(_motor.Velocity / _motor.moveSpeed);      // 3
             sensor.AddObservation(_motor.Grounded ? 1f : 0f);               // 1
-            _visits.TryGetValue(Cell(p), out var n);
-            sensor.AddObservation(1f / Mathf.Sqrt(n + 1f));                 // 1: novelty of current cell
+            var cell = Cell(p);
+            sensor.AddObservation(Novelty(cell));                           // 1: novelty here
+            foreach (var d in Neighbours) sensor.AddObservation(Novelty(cell + d)); // 4: novelty 4 m away (+x, -x, +z, -z)
         }
 
         public override void OnActionReceived(ActionBuffers actions)
@@ -66,9 +80,9 @@ namespace PlaytestAI.Bots
             _motor.SetInput(move, jump);
 
             var cell = Cell(transform.position);
+            AddReward(novelCellReward * Novelty(cell));
             _visits.TryGetValue(cell, out var n);
             _visits[cell] = n + 1;
-            AddReward(novelCellReward / Mathf.Sqrt(n + 1f));
         }
 
         void OnRespawned()

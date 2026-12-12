@@ -15,10 +15,23 @@ from playtest_ai.telemetry.schema import PlantedBug, PlantedBugKind
 
 # Which finding kind is the correct detection of each planted bug kind.
 EXPECTED_KIND: dict[PlantedBugKind, FindingKind] = {
-    "stuck_corner": "stuck",
-    "invisible_wall": "stuck",
+    "stuck_trap": "stuck",
+    "invisible_wall": "invisible_collision",
     "collider_hole": "fall_through",
     "physics_spike": "physics_anomaly",
+    "perf_hotspot": "perf_drop",
+}
+
+
+# Secondary symptoms: other finding kinds a planted bug legitimately causes. They count as
+# correct findings for precision (they point at the real bug), but recall still requires the
+# expected kind. E.g. bots repeatedly walking into an invisible wall also get "stuck" there,
+# a capsule can hang on the edge of a floor hole, and the broken jump pad throws bots out.
+SECONDARY_KINDS: dict[PlantedBugKind, set[FindingKind]] = {
+    "invisible_wall": {"stuck"},
+    "collider_hole": {"stuck"},
+    # The 10x jump pad launches bots over the outer walls: they fall out of the world.
+    "physics_spike": {"fall_through"},
 }
 
 
@@ -33,16 +46,25 @@ class EvalResult(BaseModel):
     per_bug: dict[str, bool]
 
 
-def _matches(f: Finding, bug: PlantedBug, tolerance: float) -> bool:
-    if f.kind != EXPECTED_KIND[bug.kind]:
-        return False
+def _near(f: Finding, bug: PlantedBug, tolerance: float) -> bool:
     dist = math.hypot(f.position[0] - bug.center[0], f.position[2] - bug.center[2])
     return dist <= bug.radius + tolerance
 
 
+def _matches(f: Finding, bug: PlantedBug, tolerance: float) -> bool:
+    """The finding is the expected detection of this bug (counts for recall)."""
+    return f.kind == EXPECTED_KIND[bug.kind] and _near(f, bug, tolerance)
+
+
+def _explained(f: Finding, bug: PlantedBug, tolerance: float) -> bool:
+    """The finding points at this bug, as the main or a secondary symptom (counts for precision)."""
+    ok_kinds = {EXPECTED_KIND[bug.kind]} | SECONDARY_KINDS.get(bug.kind, set())
+    return f.kind in ok_kinds and _near(f, bug, tolerance)
+
+
 def evaluate(findings: list[Finding], bugs: list[PlantedBug], tolerance: float = 1.5) -> EvalResult:
     per_bug = {b.bug_id: any(_matches(f, b, tolerance) for f in findings) for b in bugs}
-    tp_findings = sum(any(_matches(f, b, tolerance) for b in bugs) for f in findings)
+    tp_findings = sum(any(_explained(f, b, tolerance) for b in bugs) for f in findings)
     detected = sum(per_bug.values())
     return EvalResult(
         planted=len(bugs),

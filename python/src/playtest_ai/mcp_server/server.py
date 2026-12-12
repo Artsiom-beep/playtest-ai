@@ -43,14 +43,38 @@ def compare_runs(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
 
 @mcp.tool()
 def run_playtest(
-    bots: int = 8, duration_s: float = 120.0, bot_type: str = "random"
+    bots: int = 8,
+    duration_s: float = 120.0,
+    bot_type: str = "random",
+    seed: int = 0,
+    time_scale: float = 1.0,
+    run_id: str | None = None,
+    record_demos: bool = False,
 ) -> dict[str, Any]:
     """Start a playtest in the open Unity Editor (Play Mode) with N bots for duration_s seconds.
 
-    bot_type: 'random' (baseline walker) or 'explorer' (trained ML-Agents policy).
-    Returns the run_id; call find_bugs(run_id) after the run finishes (see unity_status).
+    bot_type: 'random' (baseline walker), 'explorer' (trained RL policy), 'npc' (walker
+        leaders, each followed by a trained companion NPC; score with npc_quality) or
+        'npc_teacher' (same, NPCs driven by the scripted teacher).
+    seed: 0 = random; fix it to reproduce a run. time_scale: speed-up (1-10).
+    run_id: optional name (letters, digits, _ - .); generated when empty.
+    record_demos: npc_teacher only, save imitation-learning demos to data/demos.
+    Returns the run_id; then call wait_for_run(run_id) and find_bugs(run_id).
     """
-    return tools.run_playtest(bots, duration_s, bot_type)
+    return tools.run_playtest(bots, duration_s, bot_type, seed, time_scale, run_id, record_demos)
+
+
+@mcp.tool()
+def npc_quality(run_id: str) -> dict[str, Any]:
+    """Companion-NPC metrics of a bot_type="npc" run: time in the 2-5 m follow band,
+    mean distance to the leader, time lost (>15 m), falls and give-ups per NPC-minute."""
+    return tools.npc_quality(run_id)
+
+
+@mcp.tool()
+def wait_for_run(run_id: str, timeout_s: float = 300.0) -> dict[str, Any]:
+    """Wait until a playtest run is complete (state 'complete') or timeout_s passes."""
+    return tools.wait_for_run(run_id, min(timeout_s, 1800.0))
 
 
 @mcp.tool()

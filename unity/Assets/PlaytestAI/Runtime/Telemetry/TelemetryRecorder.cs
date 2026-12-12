@@ -53,12 +53,20 @@ namespace PlaytestAI.Telemetry
             _writer = new StreamWriter(Path.Combine(dir, "telemetry.jsonl"), false, new System.Text.UTF8Encoding(false));
             _startTime = Time.time;
             _nextSample = 0f;
+            _frames = 0;
 
             var scene = gameObject.scene.name;
             _writer.WriteLine(TelemetryJson.Meta(runId, scene, Application.version,
                 DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"), tickHz, botCount, killY));
             foreach (var bug in FindObjectsByType<PlantedBug>(FindObjectsSortMode.None))
                 _writer.WriteLine(TelemetryJson.PlantedBug(bug.bugId, bug.KindName, bug.transform.position, bug.radius));
+            // What the player can see. Lets analysis tell "blocked by a wall" (expected) from
+            // "blocked by nothing visible" (invisible collision bug). Bots are excluded.
+            foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || r.GetComponentInParent<ITelemetrySource>() != null) continue;
+                _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max));
+            }
             Debug.Log($"[PlaytestAI] Recording run '{runId}' to {dir}");
         }
 
@@ -74,7 +82,21 @@ namespace PlaytestAI.Telemetry
             _writer.Flush();
             _writer.Dispose();
             _writer = null;
-            Debug.Log($"[PlaytestAI] Run '{RunId}' finished.");
+            // Marker that the run is complete: the Python side waits for this file.
+            var marker = Path.Combine(PlaytestPaths.RunsDir, RunId, "run_complete.json");
+            File.WriteAllText(marker, "{\"run_id\":\"" + RunId + "\",\"frames\":" + _frames +
+                                      ",\"duration_s\":" + TelemetryJson.Num(RunTime) + "}");
+            Debug.Log($"[PlaytestAI] Run '{RunId}' finished: {_frames} frames.");
+        }
+
+        int _frames;
+        float _smoothUnscaledDt;
+
+        void Update()
+        {
+            // Real frame time (not scaled by Time.timeScale), exponentially smoothed.
+            var dt = Time.unscaledDeltaTime;
+            _smoothUnscaledDt = _smoothUnscaledDt <= 0f ? dt : Mathf.Lerp(_smoothUnscaledDt, dt, 0.1f);
         }
 
         void FixedUpdate()
@@ -82,10 +104,15 @@ namespace PlaytestAI.Telemetry
             if (!IsRecording) return;
             var t = RunTime;
             if (t < _nextSample) return;
-            _nextSample = t + 1f / tickHz;
-            var fps = Time.smoothDeltaTime > 0 ? 1f / Time.smoothDeltaTime : 0f;
+            // Advance on a fixed grid so the effective rate stays at tickHz (no drift).
+            _nextSample += 1f / tickHz;
+            if (_nextSample < t) _nextSample = t + 1f / tickHz;
+            var fps = _smoothUnscaledDt > 0f ? 1f / _smoothUnscaledDt : 0f;
             foreach (var s in _sources)
+            {
                 _writer.WriteLine(TelemetryJson.Frame(t, s.BotId, s.Position, s.Velocity, s.Grounded, s.Input, fps));
+                _frames++;
+            }
         }
 
         void OnDestroy()

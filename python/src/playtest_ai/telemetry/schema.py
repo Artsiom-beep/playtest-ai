@@ -7,9 +7,12 @@ One run = one file `runs/<run_id>/telemetry.jsonl`. Every line is one record, di
 the `type` field:
 
 - meta         once, first line: run metadata
-- planted_bug  ground-truth bugs placed in the level on purpose (used for evaluation)
+- planted_bug  ground-truth bugs placed in the level on purpose (used for evaluation only)
+- visible_box  bounds of everything the player can see (renderers), excluding bots
 - frame        one sample of one bot at time `t`
-- event        discrete gameplay event (respawn, death, pickup, ...)
+- event        discrete gameplay event (respawn, jump, gave_up, ...)
+
+v2: added `visible_box`; planted kind `stuck_corner` became `stuck_trap`; `perf_hotspot`.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 Vec3 = tuple[float, float, float]
 
@@ -36,7 +39,9 @@ class Meta(BaseModel):
     kill_y: float = -10.0
 
 
-PlantedBugKind = Literal["stuck_corner", "collider_hole", "invisible_wall", "physics_spike"]
+PlantedBugKind = Literal[
+    "stuck_trap", "collider_hole", "invisible_wall", "physics_spike", "perf_hotspot"
+]
 
 
 class PlantedBug(BaseModel):
@@ -45,6 +50,13 @@ class PlantedBug(BaseModel):
     kind: PlantedBugKind
     center: Vec3
     radius: float = Field(gt=0)
+
+
+class VisibleBox(BaseModel):
+    type: Literal["visible_box"] = "visible_box"
+    name: str
+    min: Vec3
+    max: Vec3
 
 
 class Frame(BaseModel):
@@ -67,7 +79,7 @@ class Event(BaseModel):
     data: dict[str, float | int | str | bool] = Field(default_factory=dict)
 
 
-Record = Annotated[Meta | PlantedBug | Frame | Event, Field(discriminator="type")]
+Record = Annotated[Meta | PlantedBug | VisibleBox | Frame | Event, Field(discriminator="type")]
 RecordAdapter: TypeAdapter[Record] = TypeAdapter(Record)
 
 

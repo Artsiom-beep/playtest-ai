@@ -5,18 +5,23 @@ All return JSON-serialisable dicts. Paths are confined to the data directory.
 
 from __future__ import annotations
 
+import json
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any
 
 from playtest_ai.analysis import find_all
+from playtest_ai.analysis.coverage import coverage
 from playtest_ai.analysis.heatmap import render_heatmap
+from playtest_ai.analysis.npc import npc_metrics
 from playtest_ai.bridge import UnityClient
 from playtest_ai.config import run_path, runs_dir
 from playtest_ai.evaluation import evaluate
 from playtest_ai.reports import write_report
 from playtest_ai.telemetry.loader import TELEMETRY_FILE, load_run
 
+COMPLETE_MARKER = "run_complete.json"
 _RUN_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 
 
@@ -44,6 +49,8 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
         "run_id": run_id,
         "scene": run.meta.scene,
         "findings": [f.model_dump() for f in findings],
+        # How much of the map the bots saw: bugs can only be found where bots go.
+        "coverage": coverage(run.frames),
     }
     if run.planted_bugs:
         result["evaluation"] = evaluate(findings, run.planted_bugs).model_dump()
@@ -61,6 +68,12 @@ def make_report(run_id: str) -> dict[str, Any]:
     return {"heatmap": str(png), "report": str(html), "findings": len(findings)}
 
 
+def npc_quality(run_id: str) -> dict[str, Any]:
+    """Companion-NPC metrics of a run started with bot_type="npc" (see analysis/npc.py)."""
+    run = load_run(run_path(_check_run_id(run_id)))
+    return {"run_id": run_id, **npc_metrics(run)}
+
+
 def compare_runs(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
     """Regression check: findings present in the candidate but not near any baseline finding."""
     base = find_bugs(baseline_run_id)["findings"]
@@ -76,19 +89,66 @@ def compare_runs(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
     return {"new_findings": new, "fixed_findings": fixed}
 
 
+# random: scripted walker; explorer: trained RL policy; npc / npc_teacher: walker leaders, each
+# followed by a companion NPC driven by the trained model / by the scripted teacher.
+BOT_TYPES = ("random", "explorer", "npc", "npc_teacher")
+
+
 def run_playtest(
-    bots: int = 8, duration_s: float = 120.0, bot_type: str = "random"
+    bots: int = 8,
+    duration_s: float = 120.0,
+    bot_type: str = "random",
+    seed: int = 0,
+    time_scale: float = 1.0,
+    run_id: str | None = None,
+    record_demos: bool = False,
 ) -> dict[str, Any]:
-    """Ask the open Unity Editor to start a playtest. Telemetry appears in runs/<run_id>/."""
+    """Ask the open Unity Editor to start a playtest. Telemetry appears in runs/<run_id>/.
+
+    record_demos (npc_teacher only): also save ML-Agents demonstrations to data/demos.
+    """
     if not 1 <= bots <= 64:
         raise ValueError("bots must be between 1 and 64")
     if not 5 <= duration_s <= 3600:
         raise ValueError("duration_s must be between 5 and 3600")
-    if bot_type not in ("random", "explorer"):
-        raise ValueError("bot_type must be 'random' or 'explorer'")
-    run_id = datetime.now(timezone.utc).strftime("run_%Y%m%d_%H%M%S")
-    reply = UnityClient().start_playtest(run_id, bots, duration_s, bot_type)
-    return {"run_id": run_id, "unity": reply}
+    if bot_type not in BOT_TYPES:
+        raise ValueError(f"bot_type must be one of {BOT_TYPES}")
+    if not 0.1 <= time_scale <= 10:
+        raise ValueError("time_scale must be between 0.1 and 10")
+    if not 0 <= seed <= 1_000_000:
+        raise ValueError("seed must be between 0 and 1000000")
+    if record_demos and bot_type != "npc_teacher":
+        raise ValueError("record_demos needs bot_type 'npc_teacher'")
+    run_id = _check_run_id(run_id or datetime.now(timezone.utc).strftime("run_%Y%m%d_%H%M%S"))
+    reply = UnityClient().start_playtest(
+        run_id, bots, duration_s, bot_type, seed, time_scale, record_demos
+    )
+    return {
+        "run_id": run_id,
+        "unity": reply,
+        "expected_wall_time_s": round(duration_s / time_scale, 1),
+    }
+
+
+def run_status(run_id: str) -> dict[str, Any]:
+    """'complete' once Unity wrote run_complete.json, 'recording' while telemetry grows."""
+    folder = run_path(_check_run_id(run_id))
+    marker = folder / COMPLETE_MARKER
+    if marker.is_file():
+        return {"run_id": run_id, "state": "complete", **json.loads(marker.read_text("utf-8"))}
+    if (folder / TELEMETRY_FILE).is_file():
+        return {"run_id": run_id, "state": "recording"}
+    return {"run_id": run_id, "state": "pending"}
+
+
+def wait_for_run(run_id: str, timeout_s: float = 600.0, poll_s: float = 1.0) -> dict[str, Any]:
+    """Block until the run is complete or the timeout expires."""
+    deadline = time.monotonic() + timeout_s
+    while True:
+        status = run_status(run_id)
+        if status["state"] == "complete" or time.monotonic() >= deadline:
+            return status
+        time.sleep(poll_s)
 
 
 def unity_status() -> dict[str, Any]:

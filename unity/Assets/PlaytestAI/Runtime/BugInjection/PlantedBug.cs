@@ -4,10 +4,11 @@ namespace PlaytestAI.BugInjection
 {
     public enum PlantedBugKind
     {
-        StuckCorner,
+        StuckTrap,
         ColliderHole,
         InvisibleWall,
         PhysicsSpike,
+        PerfHotspot,
     }
 
     /// <summary>
@@ -27,10 +28,11 @@ namespace PlaytestAI.BugInjection
         {
             switch (k)
             {
-                case PlantedBugKind.StuckCorner: return "stuck_corner";
+                case PlantedBugKind.StuckTrap: return "stuck_trap";
                 case PlantedBugKind.ColliderHole: return "collider_hole";
                 case PlantedBugKind.InvisibleWall: return "invisible_wall";
                 case PlantedBugKind.PhysicsSpike: return "physics_spike";
+                case PlantedBugKind.PerfHotspot: return "perf_hotspot";
                 default: throw new System.ArgumentOutOfRangeException(nameof(k), k, null);
             }
         }

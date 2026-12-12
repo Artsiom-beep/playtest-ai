@@ -36,6 +36,8 @@ dist/
 data/
 results/
 *.onnx
+# Trained policies the Unity project uses are small and versioned on purpose.
+!unity/Assets/PlaytestAI/Models/*.onnx
 
 # --- OS / editors ---
 .DS_Store

@@ -15,10 +15,9 @@ GameObject:
   - component: {fileID: 2549171999712361202}
   - component: {fileID: 7331321748576657217}
   - component: {fileID: 3355867809154612596}
-  - component: {fileID: 1174718055884149062}
+  - component: {fileID: 5501160455348125072}
   - component: {fileID: 3307367404274550388}
   - component: {fileID: 8265516152058007636}
-  - component: {fileID: 5501160455348125072}
   m_Layer: 0
   m_Name: ExplorerBot
   m_TagString: Untagged
@@ -180,7 +179,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Unity.ML-Agents::Unity.MLAgents.Policies.BehaviorParameters
   m_BrainParameters:
-    VectorObservationSize: 8
+    VectorObservationSize: 12
     NumStackedVectorObservations: 1
     m_ActionSpec:
       m_NumContinuousActions: 2
@@ -198,7 +197,7 @@ MonoBehaviour:
   m_UseChildActuators: 1
   m_DeterministicInference: 0
   m_ObservableAttributeHandling: 0
---- !u!114 &1174718055884149062
+--- !u!114 &5501160455348125072
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -207,13 +206,17 @@ MonoBehaviour:
   m_GameObject: {fileID: 5540179398731274477}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 88b6042bc9a5d4aa58d931eae49442e5, type: 3}
+  m_Script: {fileID: 11500000, guid: e7cd9583fba9f7c45a79740227f8ea52, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Unity.ML-Agents::Unity.MLAgents.Agent
+  m_EditorClassIdentifier: PlaytestAI.Runtime::PlaytestAI.Bots.ExplorerAgent
   agentParameters:
     maxStep: 0
   hasUpgradedFromAgentParameters: 1
   MaxStep: 0
+  cellSize: 2
+  arenaHalfSize: 20
+  novelCellReward: 0.05
+  fallPenalty: -0.5
 --- !u!114 &3307367404274550388
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -257,23 +260,3 @@ MonoBehaviour:
   rayMissColor: {r: 1, g: 1, b: 1, a: 1}
   m_StartVerticalOffset: 0
   m_EndVerticalOffset: -1.5
---- !u!114 &5501160455348125072
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5540179398731274477}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: e7cd9583fba9f7c45a79740227f8ea52, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: PlaytestAI.Runtime::PlaytestAI.Bots.ExplorerAgent
-  agentParameters:
-    maxStep: 0
-  hasUpgradedFromAgentParameters: 1
-  MaxStep: 0
-  cellSize: 2
-  arenaHalfSize: 20
-  novelCellReward: 0.05
-  fallPenalty: -1

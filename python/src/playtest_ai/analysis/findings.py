@@ -8,7 +8,9 @@ import numpy as np
 from pydantic import BaseModel
 from sklearn.cluster import DBSCAN
 
-FindingKind = Literal["stuck", "fall_through", "physics_anomaly", "perf_drop"]
+FindingKind = Literal[
+    "stuck", "invisible_collision", "fall_through", "physics_anomaly", "perf_drop"
+]
 
 
 class Finding(BaseModel):

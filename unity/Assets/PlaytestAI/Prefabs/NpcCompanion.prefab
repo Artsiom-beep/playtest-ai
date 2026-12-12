@@ -15,10 +15,9 @@ GameObject:
   - component: {fileID: 4946426459499619166}
   - component: {fileID: 7170872215675601936}
   - component: {fileID: 7222975446095736236}
-  - component: {fileID: 8561935665836306769}
+  - component: {fileID: 7661684957569917270}
   - component: {fileID: 8256440981345705056}
   - component: {fileID: 2052070082988286265}
-  - component: {fileID: 7661684957569917270}
   - component: {fileID: 7749309091352954670}
   m_Layer: 0
   m_Name: NpcCompanion
@@ -199,7 +198,7 @@ MonoBehaviour:
   m_UseChildActuators: 1
   m_DeterministicInference: 0
   m_ObservableAttributeHandling: 0
---- !u!114 &8561935665836306769
+--- !u!114 &7661684957569917270
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -208,13 +207,17 @@ MonoBehaviour:
   m_GameObject: {fileID: 8288294232693848308}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 88b6042bc9a5d4aa58d931eae49442e5, type: 3}
+  m_Script: {fileID: 11500000, guid: 4df12d761bdebc94999f7864b94c80e7, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Unity.ML-Agents::Unity.MLAgents.Agent
+  m_EditorClassIdentifier: PlaytestAI.Runtime::PlaytestAI.Npc.NpcAgent
   agentParameters:
     maxStep: 0
   hasUpgradedFromAgentParameters: 1
   MaxStep: 0
+  leader: {fileID: 0}
+  minDistance: 2
+  maxDistance: 5
+  scriptedTeacher: 1
 --- !u!114 &8256440981345705056
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -258,26 +261,6 @@ MonoBehaviour:
   rayMissColor: {r: 1, g: 1, b: 1, a: 1}
   m_StartVerticalOffset: 0
   m_EndVerticalOffset: -1.5
---- !u!114 &7661684957569917270
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8288294232693848308}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4df12d761bdebc94999f7864b94c80e7, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: PlaytestAI.Runtime::PlaytestAI.Npc.NpcAgent
-  agentParameters:
-    maxStep: 0
-  hasUpgradedFromAgentParameters: 1
-  MaxStep: 0
-  leader: {fileID: 0}
-  minDistance: 2
-  maxDistance: 5
-  scriptedTeacher: 1
 --- !u!114 &7749309091352954670
 MonoBehaviour:
   m_ObjectHideFlags: 0

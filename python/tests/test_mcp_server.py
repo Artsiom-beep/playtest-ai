@@ -15,5 +15,7 @@ def test_server_registers_all_tools() -> None:
         "make_report",
         "compare_runs",
         "run_playtest",
+        "wait_for_run",
         "unity_status",
+        "npc_quality",
     }

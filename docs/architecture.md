@@ -37,7 +37,19 @@ Unity writes data/runs/<run_id>/telemetry.jsonl  <--reads--  find_bugs(run_id)
 The request goes through a file because entering Play Mode reloads the script domain, which
 clears static state.
 
-## Headless runs (later)
+## Headless playtest server
 
-A player build accepts `-playtestRequest <file.json> -playtestDataDir <dir>`, so many runs can be
-executed in parallel without the Editor (CI, overnight regression tests).
+The Editor bridge also runs without a window: start Unity in batch mode with `-playtestBridge`
+and it serves the same HTTP API. Benchmarks and CI use this:
+
+```powershell
+& "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
+cd python; uv run playtest-ai benchmark p1_random --seeds 5 --bots 16 --duration 120 --time-scale 5
+```
+
+Each run is seeded (`seed`), so a run can be reproduced exactly, and `time_scale` speeds up
+game time (physics keeps its fixed timestep). A run is complete when `run_complete.json`
+appears next to the telemetry.
+
+A player build also accepts `-playtestRequest <file.json> -playtestDataDir <dir>`
+(used for ML-Agents training, see [npc-learning.md](npc-learning.md)).

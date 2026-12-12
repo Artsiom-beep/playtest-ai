@@ -13,7 +13,13 @@ import polars as pl
 
 from playtest_ai.analysis.findings import Finding
 
-MARKERS = {"stuck": "x", "fall_through": "v", "physics_anomaly": "*", "perf_drop": "s"}
+MARKERS = {
+    "stuck": "x",
+    "invisible_collision": "D",
+    "fall_through": "v",
+    "physics_anomaly": "*",
+    "perf_drop": "s",
+}
 
 
 def position_histogram(frames: pl.DataFrame, cell: float = 1.0) -> tuple[np.ndarray, list[float]]:

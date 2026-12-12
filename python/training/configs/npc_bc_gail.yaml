@@ -1,8 +1,9 @@
 # Companion NPC: imitation (behavioral cloning + GAIL) from recorded demonstrations,
 # then PPO fine-tuning on the follow/no-fall reward in NpcAgent.cs.
-# Demonstrations: data/demos/NpcCompanion.demo (see docs/npc-learning.md).
-# Run from the repository root:
-#   python/training/.venv/Scripts/mlagents-learn python/training/configs/npc_bc_gail.yaml --run-id npc_v1
+# Demonstrations: every data/demos/*.demo (record them with
+#   uv run playtest-ai playtest --bot-type npc_teacher --record-demos ..., see docs/npc-learning.md).
+# Train against the standalone player (see python/training/train.ps1):
+#   ./python/training/train.ps1 -Behavior Npc -RunId npc_v1
 behaviors:
   Npc:
     trainer_type: ppo
@@ -25,11 +26,11 @@ behaviors:
       gail:
         gamma: 0.99
         strength: 0.1
-        demo_path: data/demos/NpcCompanion.demo
+        demo_path: data/demos
     behavioral_cloning:
-      demo_path: data/demos/NpcCompanion.demo
+      demo_path: data/demos
       strength: 0.5
       steps: 150000
-    max_steps: 1000000
+    max_steps: 500000
     time_horizon: 128
     summary_freq: 10000

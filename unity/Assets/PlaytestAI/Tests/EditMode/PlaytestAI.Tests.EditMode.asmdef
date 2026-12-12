@@ -4,6 +4,7 @@
     "references": [
         "PlaytestAI.Runtime",
         "PlaytestAI.Editor",
+        "Unity.ML-Agents",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

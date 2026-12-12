@@ -19,26 +19,41 @@ Claude -> find_bugs("run_20261212_101500")           -> 4 findings, recall 100% 
 Claude -> make_report("run_20261212_101500")         -> heatmap + HTML report
 ```
 
-| Bug type        | How it is detected                                                   |
-|-----------------|----------------------------------------------------------------------|
-| Stuck spots     | Bot keeps pushing input but moves < 0.3 m in 2 s; DBSCAN by location |
-| Fall-through    | Bot drops below `kill_y`; last ground contact = location of the hole |
-| Physics spikes  | IsolationForest on speed / acceleration / vertical-speed features    |
-| Perf drops      | *(roadmap)* FPS dips clustered by map location                       |
+| Bug type | How it is detected |
+|---|---|
+| Stuck spots | Bot keeps pushing input but stays within 2.5 m for 6 s; DBSCAN by location |
+| Invisible walls | Bot blocked where no visible geometry (exported render bounds) or other bot explains it |
+| Fall-through | Bot drops below `kill_y`; last ground contact = location of the hole |
+| Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
+| Perf drops | Frame time regressed on per-cell bot occupancy (non-negative Lasso): *where* the lag comes from |
+
+Details and thresholds: [docs/bug-taxonomy.md](docs/bug-taxonomy.md).
 
 ### Measured, not eyeballed
 
-The test level has **bugs planted on purpose** (a collider hole, an invisible wall, a stuck
-corner, a jump pad with a force typo). Their positions are written into the telemetry, and the
-detectors are scored against them:
+The test level has **five bugs planted on purpose** (a pit you cannot jump out of, a floor patch
+without a collider, an invisible wall, a jump pad with a 10× force typo, a zone that costs 6 ms
+per frame per bot). Their positions are written into the telemetry, and the detectors are scored
+against them. Unity numbers are means over 5 seeds × 16 random bots × 120 s
+(`playtest-ai benchmark`):
 
-| Data | Bots × time | Recall | Precision | Notes |
+| Iteration | Recall | Precision | Findings / run | What changed |
 |---|---|---|---|---|
-| Synthetic (`scripts/generate_synthetic_run.py`) | 8 × 120 s | 100% (4/4) | 50% | baseline detectors |
-| Unity, random bots (PlayMode smoke test) | 8 × 30 s | 75% (3/4) | 30% | hole never visited; false "stuck" at platform edges |
+| Phase 0 smoke test (1 run, 8 bots × 30 s) | 75% (3/4) | 30% | | first real Unity data |
+| Phase 1 benchmark | 76% ± 8% | 18% ± 3% | 22 | perf detector blind on Unity (warm-up spike) |
+| + perf detector: warm-up skip, cell grouping | 96% ± 8% | 27% ± 4% | 19 | perf hotspot 0% → 100% of runs |
+| + secondary symptoms count as correct | 96% ± 8% | 39% ± 6% | 19 | e.g. `stuck` at the invisible wall points at the real bug |
+| + frictionless bot capsules | 96% ± 8% | 55% ± 5% | 10 | bots stopped "sticking" to walls mid-jump |
+| + level fix for bugs the tool found | 92% ± 10% | 79% ± 7% | 7.4 | see below |
+| + push-direction block rule | **96% ± 8%** | **79% ± 7%** | 7.6 | invisible wall 60% → 80% of runs |
 
-The low Unity precision is the starting point, not the result. Raising it is Phase 1, and the
-RL explorer (Phase 4) is there to reach the places random bots miss.
+**The tool found real bugs nobody planted.** After the friction fix, most remaining "false"
+`stuck` findings clustered under the floating platforms and the raised end of the ramp: bot
+capsules wedged their heads under slab edges. Those were genuine level-design bugs. The level was
+fixed and an EditMode test now ray-casts under every platform
+([docs/ai-workflow.md](docs/ai-workflow.md)).
+
+Synthetic data (`scripts/generate_synthetic_run.py`, used in CI): recall 100% (5/5), precision 78%.
 
 ## Architecture
 
@@ -82,6 +97,15 @@ Unity side:
 3. Press **Play**: 4 random bots run for 60 s and write `data/runs/manual_<timestamp>/telemetry.jsonl`.
 4. `uv run playtest-ai analyze manual_<timestamp>` (from `python/`).
 
+Headless (no Editor window), e.g. for benchmarks:
+
+```powershell
+& "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
+cd python
+uv run playtest-ai playtest --bots 16 --duration 120 --time-scale 5 --seed 1   # one seeded run
+uv run playtest-ai benchmark mybench --seeds 5                                  # recall/precision over 5 seeds
+```
+
 MCP in Claude Code: the repo's `.mcp.json` registers the server; open the repo in Claude Code and
 ask it to list runs or start a playtest (the Unity Editor must be open for `run_playtest`).
 
@@ -94,9 +118,9 @@ then fine-tuned with PPO. See [docs/npc-learning.md](docs/npc-learning.md).
 ## Roadmap
 
 - [x] **Phase 0: scaffold.** Telemetry schema, arena with planted bugs, random bots, detectors, evaluation, MCP server, CI
-- [ ] **Phase 1: Unity MVP.** Real runs from Unity; first recall/precision table on Unity data
-- [ ] **Phase 2: MCP loop.** `run_playtest` → `find_bugs` → `make_report` end-to-end from Claude
-- [ ] **Phase 3: better anomaly detection.** Trajectory autoencoder; perf-drop detector; tuned thresholds
+- [x] **Phase 1: Unity MVP.** Headless runs from Unity, seeded multi-run benchmark, precision 18% → 79%
+- [x] **Phase 2: MCP loop.** `run_playtest` → `wait_for_run` → `find_bugs` → `make_report` end-to-end over MCP stdio (`scripts/mcp_e2e.py`)
+- [x] **Phase 3: better detection.** Invisible-wall detector (exported visible geometry), perf-drop detector (Lasso on occupancy), push-direction blocks, map coverage
 - [ ] **Phase 4: RL explorer.** Train `ExplorerAgent`; coverage and bugs-found vs random bots
 - [ ] **Phase 5: NPC.** Demonstrations → BC/GAIL → PPO; compare with scripted teacher
 - [ ] **Phase 6: extras.** Visual bug classifier on screenshots; build-to-build regression in CI

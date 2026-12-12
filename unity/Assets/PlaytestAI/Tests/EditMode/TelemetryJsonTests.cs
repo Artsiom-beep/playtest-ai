@@ -45,18 +45,27 @@ namespace PlaytestAI.Tests
         public void Meta_HasSchemaVersionAndUnitySource()
         {
             var json = TelemetryJson.Meta("r1", "TestArena", "0.1", "2026-01-01T00:00:00Z", 10f, 4, -10f);
-            StringAssert.Contains("\"schema_version\":1", json);
+            StringAssert.Contains("\"schema_version\":2", json);
             StringAssert.Contains("\"source\":\"unity\"", json);
             StringAssert.Contains("\"kill_y\":-10", json);
         }
 
         [Test]
+        public void VisibleBox_MatchesPythonSchemaFixture()
+        {
+            // Same string as UNITY_VISIBLE_BOX in python/tests/test_schema.py.
+            const string expected = "{\"type\":\"visible_box\",\"name\":\"Wall_N\",\"min\":[-21,0,20],\"max\":[21,3,21]}";
+            Assert.AreEqual(expected, TelemetryJson.VisibleBox("Wall_N", new Vector3(-21f, 0f, 20f), new Vector3(21f, 3f, 21f)));
+        }
+
+        [Test]
         public void PlantedBugKinds_UsePythonNames()
         {
-            Assert.AreEqual("stuck_corner", PlantedBug.ToSnakeCase(PlantedBugKind.StuckCorner));
+            Assert.AreEqual("stuck_trap", PlantedBug.ToSnakeCase(PlantedBugKind.StuckTrap));
             Assert.AreEqual("collider_hole", PlantedBug.ToSnakeCase(PlantedBugKind.ColliderHole));
             Assert.AreEqual("invisible_wall", PlantedBug.ToSnakeCase(PlantedBugKind.InvisibleWall));
             Assert.AreEqual("physics_spike", PlantedBug.ToSnakeCase(PlantedBugKind.PhysicsSpike));
+            Assert.AreEqual("perf_hotspot", PlantedBug.ToSnakeCase(PlantedBugKind.PerfHotspot));
         }
     }
 }

@@ -4,7 +4,8 @@ Server side: unity/Assets/PlaytestAI/Editor/Bridge/PlaytestBridgeServer.cs.
 
 The bridge listens on 127.0.0.1 only. Endpoints:
     GET  /status    -> {"playing": bool, "scene": str, "run_id": str | null}
-    POST /playtest  -> body {"run_id", "bots", "duration_s", "bot_type"}; starts Play Mode
+    POST /playtest  -> body {"run_id", "bots", "duration_s", "bot_type", "seed", "time_scale",
+                        "record_demos"}; starts Play Mode
 """
 
 from __future__ import annotations
@@ -28,9 +29,24 @@ class UnityClient:
         return self._request("GET", "/status")
 
     def start_playtest(
-        self, run_id: str, bots: int, duration_s: float, bot_type: str = "random"
+        self,
+        run_id: str,
+        bots: int,
+        duration_s: float,
+        bot_type: str = "random",
+        seed: int = 0,
+        time_scale: float = 1.0,
+        record_demos: bool = False,
     ) -> dict[str, Any]:
-        body = {"run_id": run_id, "bots": bots, "duration_s": duration_s, "bot_type": bot_type}
+        body = {
+            "run_id": run_id,
+            "bots": bots,
+            "duration_s": duration_s,
+            "bot_type": bot_type,
+            "seed": seed,
+            "time_scale": time_scale,
+            "record_demos": record_demos,
+        }
         return self._request("POST", "/playtest", json=body)
 
     def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:

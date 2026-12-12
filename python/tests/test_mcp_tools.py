@@ -34,3 +34,12 @@ def test_rejects_unsafe_run_ids(bad: str, data_dir: Path) -> None:
 def test_run_playtest_validates_arguments() -> None:
     with pytest.raises(ValueError):
         tools.run_playtest(bots=0)
+
+
+def test_run_playtest_rejects_bad_bot_args() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="bot_type"):
+        tools.run_playtest(bot_type="flying")
+    with pytest.raises(ValueError, match="record_demos"):
+        tools.run_playtest(bot_type="random", record_demos=True)

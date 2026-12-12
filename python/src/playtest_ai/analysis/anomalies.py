@@ -19,6 +19,8 @@ def motion_features(frames: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
     Frames right after a respawn are dropped: a respawn is a legitimate teleport.
     """
     respawns = events.filter(pl.col("name") == "respawn").select("bot_id", "t")
+    # Skip each bot's first second: spawning drops the bot onto the floor.
+    frames = frames.filter(pl.col("t") - pl.col("t").min().over("bot_id") > 1.0)
     df = frames.with_columns(
         dt=pl.col("t").diff().over("bot_id"),
         dx=pl.col("x").diff().over("bot_id"),
@@ -51,14 +53,18 @@ def find_physics_anomalies(
     events: pl.DataFrame,
     contamination: float = 0.002,
     seed: int = 0,
+    min_bots: int = 2,
 ) -> list[Finding]:
+    """`min_bots`: a real physics bug is reproducible, so it must affect at least this many
+    different bots at the same place. One-off outliers (a single awkward landing) are dropped."""
     feats = motion_features(frames, events)
     if feats.height < 50:
         return []
     x = feats.select(FEATURES).to_numpy()
     model = IsolationForest(contamination=contamination, random_state=seed)
     labels = model.fit_predict(x)
-    outliers = feats.filter(pl.Series(labels == -1))
+    scores = -model.score_samples(x)
+    outliers = feats.with_columns(score=pl.Series(scores)).filter(pl.Series(labels == -1))
     hits = [
         (r["x"], r["y"], r["z"], r["t"], r["bot_id"])
         for r in outliers.select("x", "y", "z", "t", "bot_id").iter_rows(named=True)
@@ -66,7 +72,9 @@ def find_physics_anomalies(
     findings = cluster_points(
         "physics_anomaly", hits, eps=3.0, details="Outlier in speed/acceleration (IsolationForest)."
     )
-    scores = -model.score_samples(x)
+    findings = [f for f in findings if len(f.bot_ids) >= min_bots]
+    ox, oz, osc = (outliers[c].to_numpy() for c in ("x", "z", "score"))
     for f in findings:
-        f.score = round(float(np.quantile(scores, 0.99)), 3)
+        near = np.hypot(ox - f.position[0], oz - f.position[2]) <= 3.0
+        f.score = round(float(osc[near].max()), 3) if near.any() else 0.0
     return findings
