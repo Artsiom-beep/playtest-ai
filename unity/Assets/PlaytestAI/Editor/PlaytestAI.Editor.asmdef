@@ -1,0 +1,19 @@
+{
+    "name": "PlaytestAI.Editor",
+    "rootNamespace": "PlaytestAI.Editor",
+    "references": [
+        "PlaytestAI.Runtime",
+        "Unity.ML-Agents"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,77 @@
+using System.Globalization;
+using System.Text;
+using UnityEngine;
+
+namespace PlaytestAI.Telemetry
+{
+    /// <summary>
+    /// Writes telemetry records as single-line JSON, matching python/src/playtest_ai/telemetry/schema.py.
+    /// Numbers always use InvariantCulture: on a ru-RU machine "1,5" would break the format.
+    /// </summary>
+    public static class TelemetryJson
+    {
+        public const int SchemaVersion = 1;
+
+        public static string Meta(string runId, string scene, string build, string startedAtIso,
+            float tickHz, int botCount, float killY)
+        {
+            return "{\"type\":\"meta\",\"schema_version\":" + SchemaVersion +
+                   ",\"run_id\":" + Str(runId) + ",\"scene\":" + Str(scene) + ",\"build\":" + Str(build) +
+                   ",\"source\":\"unity\",\"started_at\":" + Str(startedAtIso) +
+                   ",\"tick_hz\":" + Num(tickHz) + ",\"bot_count\":" + botCount.ToString(CultureInfo.InvariantCulture) +
+                   ",\"kill_y\":" + Num(killY) + "}";
+        }
+
+        public static string PlantedBug(string bugId, string kind, Vector3 center, float radius)
+        {
+            return "{\"type\":\"planted_bug\",\"bug_id\":" + Str(bugId) + ",\"kind\":" + Str(kind) +
+                   ",\"center\":" + Vec(center) + ",\"radius\":" + Num(radius) + "}";
+        }
+
+        public static string Frame(float t, string botId, Vector3 pos, Vector3 vel, bool grounded,
+            Vector3 input, float fps)
+        {
+            return "{\"type\":\"frame\",\"t\":" + Num(t) + ",\"bot_id\":" + Str(botId) +
+                   ",\"pos\":" + Vec(pos) + ",\"vel\":" + Vec(vel) +
+                   ",\"grounded\":" + (grounded ? "true" : "false") +
+                   ",\"input\":" + Vec(input) + ",\"fps\":" + Num(fps) + "}";
+        }
+
+        public static string Event(float t, string botId, string name)
+        {
+            return "{\"type\":\"event\",\"t\":" + Num(t) + ",\"bot_id\":" + Str(botId) +
+                   ",\"name\":" + Str(name) + "}";
+        }
+
+        public static string Num(float v)
+        {
+            // 3 decimals = millimetre precision; keeps files small.
+            return v.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        static string Vec(Vector3 v) => "[" + Num(v.x) + "," + Num(v.y) + "," + Num(v.z) + "]";
+
+        static string Str(string s)
+        {
+            var sb = new StringBuilder(s.Length + 2);
+            sb.Append('"');
+            foreach (var c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+    }
+}

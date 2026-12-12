@@ -1,0 +1,13 @@
+# Separate environment for ML-Agents training.
+# mlagents pins old numpy/protobuf/torch versions that conflict with the analysis package,
+# so it lives in its own venv:  cd python/training && uv sync
+[project]
+name = "playtest-ai-training"
+version = "0.1.0"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "mlagents==1.1.0",
+]
+
+[tool.uv]
+package = false

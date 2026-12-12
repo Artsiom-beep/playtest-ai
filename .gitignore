@@ -1,0 +1,44 @@
+# --- Unity ---
+unity/[Ll]ibrary/
+unity/[Tt]emp/
+unity/[Oo]bj/
+unity/[Bb]uild/
+unity/[Bb]uilds/
+unity/[Ll]ogs/
+unity/[Uu]ser[Ss]ettings/
+unity/[Mm]emoryCaptures/
+unity/[Rr]ecordings/
+unity/*.csproj
+unity/*.sln
+unity/*.slnx
+unity/*.user
+unity/*.pidb
+unity/*.booproj
+unity/*.unityproj
+unity/.vs/
+unity/.vscode/
+unity/.idea/
+unity/crashlytics-buildid.txt
+unity/sysinfo.txt
+unity/Assets/Demonstrations/
+unity/Assets/Demonstrations.meta
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# --- Generated data ---
+data/
+results/
+*.onnx
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

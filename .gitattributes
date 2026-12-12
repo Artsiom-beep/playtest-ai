@@ -1,0 +1,16 @@
+* text=auto
+
+# Unity YAML assets: keep LF, merge as text.
+*.unity    text eol=lf merge=unityyamlmerge
+*.prefab   text eol=lf merge=unityyamlmerge
+*.asset    text eol=lf merge=unityyamlmerge
+*.meta     text eol=lf
+*.mat      text eol=lf
+*.asmdef   text eol=lf
+*.cs       text diff=csharp
+*.py       text eol=lf
+*.jsonl    text eol=lf
+
+*.png  binary
+*.onnx binary
+*.demo binary

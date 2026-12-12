@@ -1,0 +1,47 @@
+# CLAUDE.md: rules for AI agents working on PlaytestAI
+
+This project is written by AI agents under human direction. The human owner must be able to
+explain every line in an interview, so keep code simple, explicit and commented where the
+*why* is not obvious.
+
+## Project in one paragraph
+Unity 6.3 bots play a 3D platformer test level and write telemetry (JSONL). Python detectors find
+bugs in it and are scored against bugs planted in the level on purpose. An MCP server exposes
+this to AI agents. The same data trains NPCs (ML-Agents: BC + GAIL, then PPO).
+
+## Layout
+- `unity/Assets/PlaytestAI/Runtime`: game-side code (`PlaytestAI.Runtime` asmdef)
+- `unity/Assets/PlaytestAI/Editor`: `ArenaBuilder` (level from code), `Bridge/PlaytestBridgeServer` (HTTP for MCP)
+- `unity/Assets/PlaytestAI/Tests/EditMode`: NUnit tests
+- `python/src/playtest_ai`: `telemetry` (schema + loader), `analysis` (detectors), `evaluation`, `reports`, `bridge`, `mcp_server`
+- `python/training`: separate uv env + ML-Agents YAML configs (mlagents pins old deps; never merge into the main env)
+- `docs/`: keep in sync with code
+
+## Commands
+```powershell
+cd python; uv sync; uv run pytest; uv run ruff check .; uv run ruff format .
+uv run playtest-ai synth --run-id demo; uv run playtest-ai analyze demo
+# Unity tests (Editor must be closed):
+& "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -runTests -testPlatform EditMode -testResults results.xml
+```
+
+## Rules
+1. **Tests first.** New detector, tool or telemetry field: write the failing test, then the code.
+   Python tests use synthetic telemetry (`playtest_ai.synthetic`); never require Unity in CI.
+2. **One telemetry schema.** `python/src/playtest_ai/telemetry/schema.py` is the source of truth.
+   Any format change updates, in the same change: `schema.py`, `TelemetryJson.cs`, the shared
+   fixture string in `test_schema.py` *and* `TelemetryJsonTests.cs`, and `docs/telemetry-schema.md`.
+   Bump `SCHEMA_VERSION` on breaking changes.
+3. **Measure detectors.** Any change to a detector reports recall/precision before/after
+   (`scripts/generate_synthetic_run.py`, later on Unity runs) in the PR/commit message.
+4. **Planted bugs are ground truth.** Positions live in `ArenaBuilder.cs` and `synthetic.py`;
+   change both together and update `docs/bug-taxonomy.md`.
+5. **Level is code.** Do not hand-edit `TestArena.unity`; change `ArenaBuilder.cs` and rebuild.
+6. **Security.** The bridge binds 127.0.0.1 only. MCP tools validate every argument (run ids are
+   `[A-Za-z0-9_.-]{1,64}`, paths stay inside `data/`).
+7. **Unity APIs:** Unity 6 names (`Rigidbody.linearVelocity`, `FindObjectsByType`). Numbers in
+   JSON always via `CultureInfo.InvariantCulture`.
+8. **Style.** Python: ruff (line length 100), type hints, pydantic for data crossing boundaries.
+   C#: Unity conventions, namespaces `PlaytestAI.*`, no logic in `Update` that can live in `FixedUpdate` for physics.
+9. **English only** in code, comments, docs and commit messages.
+10. Keep `README.md` roadmap checkboxes and `docs/` current when a phase lands.

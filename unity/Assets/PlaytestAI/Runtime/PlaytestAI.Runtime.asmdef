@@ -1,0 +1,17 @@
+{
+    "name": "PlaytestAI.Runtime",
+    "rootNamespace": "PlaytestAI",
+    "references": [
+        "Unity.ML-Agents",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

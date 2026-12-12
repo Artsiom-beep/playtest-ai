@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "playtest-ai": {
+      "command": "uv",
+      "args": ["run", "--directory", "python", "playtest-mcp"]
+    }
+  }
+}

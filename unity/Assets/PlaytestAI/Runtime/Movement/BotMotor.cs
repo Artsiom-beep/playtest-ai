@@ -1,0 +1,114 @@
+using PlaytestAI.Telemetry;
+using UnityEngine;
+
+namespace PlaytestAI.Movement
+{
+    /// <summary>
+    /// Shared Rigidbody movement for every controller (random bot, ML explorer, NPC, player).
+    /// Controllers only call <see cref="SetInput"/>; the motor does physics, ground checks,
+    /// respawn and telemetry. Same motor for all = telemetry is comparable between them.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
+    public class BotMotor : MonoBehaviour, ITelemetrySource
+    {
+        public string botId = "bot";
+        public float moveSpeed = 5f;
+        public float jumpVelocity = 6f;
+        [Tooltip("Respawn below this height. Must be well under the run's kill_y (-10) so that " +
+                 "telemetry captures the bot below kill_y before it is teleported back.")]
+        public float respawnY = -30f;
+        public LayerMask groundMask = ~0;
+
+        Rigidbody _rb;
+        CapsuleCollider _capsule;
+        Vector2 _move;
+        bool _jump;
+        Vector3 _spawn;
+
+        public string BotId => botId;
+        public Vector3 Position => transform.position;
+        public Vector3 Velocity => _rb != null ? _rb.linearVelocity : Vector3.zero;
+        public bool Grounded { get; private set; }
+        public Vector3 Input => new Vector3(_move.x, _move.y, _jump ? 1f : 0f);
+
+        /// <summary>Raised after the bot was moved back to its spawn point.</summary>
+        public event System.Action Respawned;
+
+        void Awake()
+        {
+            _rb = GetComponent<Rigidbody>();
+            _capsule = GetComponent<CapsuleCollider>();
+            _rb.constraints = RigidbodyConstraints.FreezeRotation;
+            _rb.interpolation = RigidbodyInterpolation.Interpolate;
+            _spawn = transform.position;
+        }
+
+        void OnEnable()
+        {
+            if (TelemetryRecorder.Instance != null) TelemetryRecorder.Instance.Register(this);
+        }
+
+        void Start()
+        {
+            // Recorder may be created after this bot (spawn order); register again, it is idempotent.
+            if (TelemetryRecorder.Instance != null) TelemetryRecorder.Instance.Register(this);
+        }
+
+        void OnDisable()
+        {
+            if (TelemetryRecorder.Instance != null) TelemetryRecorder.Instance.Unregister(this);
+        }
+
+        public void SetSpawn(Vector3 position) => _spawn = position;
+
+        /// <param name="move">Desired horizontal direction, magnitude 0..1 (x, z).</param>
+        public void SetInput(Vector2 move, bool jump)
+        {
+            _move = Vector2.ClampMagnitude(move, 1f);
+            _jump = jump;
+        }
+
+        void FixedUpdate()
+        {
+            Grounded = CheckGrounded();
+            var v = _rb.linearVelocity;
+            v.x = _move.x * moveSpeed;
+            v.z = _move.y * moveSpeed;
+            if (_jump && Grounded)
+            {
+                v.y = jumpVelocity;
+                Log("jump");
+            }
+            _rb.linearVelocity = v;
+
+            if (transform.position.y < respawnY)
+            {
+                Log("fell_out_of_world");
+                Respawn();
+            }
+        }
+
+        bool CheckGrounded()
+        {
+            var radius = _capsule.radius * 0.9f;
+            var origin = transform.position + _capsule.center;
+            var distance = _capsule.height * 0.5f - radius + 0.1f;
+            return Physics.SphereCast(origin, radius, Vector3.down, out _, distance, groundMask,
+                QueryTriggerInteraction.Ignore);
+        }
+
+        public void Respawn()
+        {
+            _rb.linearVelocity = Vector3.zero;
+            _rb.position = _spawn;
+            transform.position = _spawn;
+            Log("respawn");
+            Respawned?.Invoke();
+        }
+
+        public void Log(string eventName)
+        {
+            if (TelemetryRecorder.Instance != null) TelemetryRecorder.Instance.LogEvent(this, eventName);
+        }
+    }
+}
