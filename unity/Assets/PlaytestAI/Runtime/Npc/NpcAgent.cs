@@ -13,7 +13,7 @@ namespace PlaytestAI.Npc
     /// falling off. Trained in two stages (see docs/npc-learning.md):
     ///   1. Imitation (BC + GAIL) from demonstrations: scripted "follow" heuristic below and/or
     ///      a human playing the NPC with WASD, recorded by ML-Agents' DemonstrationRecorder.
-    ///   2. RL fine-tuning with the reward below, so it surpasses its teachers.
+    ///   2. RL fine-tuning with the reward below (npc_v6: 75% in the band, teacher 86-88%).
     ///
     /// Behavior name: "Npc". Observations: 7 floats + RayPerceptionSensor3D.
     /// Actions: 2 continuous (move x, z) + 1 discrete branch of size 2 (jump).
@@ -31,9 +31,14 @@ namespace PlaytestAI.Npc
         public float fallPenalty = -2f;
         [Tooltip("Heuristic mode: true = scripted follow (bot teacher), false = keyboard (human teacher).")]
         public bool scriptedTeacher = true;
+        [Tooltip("DART noise for demo recording: share of teacher decisions whose executed move is a " +
+                 "random direction. The demo still stores the teacher's action. 0 = off.")]
+        [Range(0f, 1f)] public float teacherNoise;
+        public System.Random noiseRng = new System.Random(0);
 
         BotMotor _motor;
         BotMotor _leaderMotor;
+        Vector2? _noiseMove;  // set by the scripted teacher for the current decision
 
         public override void Initialize()
         {
@@ -79,8 +84,8 @@ namespace PlaytestAI.Npc
 
         public override void OnActionReceived(ActionBuffers actions)
         {
-            _motor.SetInput(new Vector2(actions.ContinuousActions[0], actions.ContinuousActions[1]),
-                actions.DiscreteActions[0] == 1);
+            var move = _noiseMove ?? MoveInput(actions.ContinuousActions[0], actions.ContinuousActions[1]);
+            _motor.SetInput(move, actions.DiscreteActions[0] == 1);
 
             if (leader == null) return;
             // +0.002 per step inside the 2-5 m band, otherwise a penalty that grows with the
@@ -89,6 +94,30 @@ namespace PlaytestAI.Npc
             var d = Vector3.Distance(leader.position, transform.position);
             var err = d < minDistance ? minDistance - d : Mathf.Max(0f, d - maxDistance);
             AddReward(err == 0f ? 0.002f : -0.0005f * Mathf.Min(err, 10f));
+        }
+
+        /// <summary>
+        /// ML-Agents does not send the policy output to the agent: it sends clamp(output, -3, 3) / 3
+        /// (mlagents agent_action.py, and the same in the exported ONNX). Behavioral cloning, though,
+        /// fits the raw output to the teacher's actions. npc_v1-v4 learned the teacher's unit
+        /// vectors and walked at a third of its speed, losing the leader. Undo the / 3 here.
+        /// The teacher's own actions are unit vectors, so for them this changes nothing.
+        /// </summary>
+        public static Vector2 MoveInput(float x, float z) =>
+            Vector2.ClampMagnitude(new Vector2(x, z) * 3f, 1f);
+
+        /// <summary>
+        /// DART (Laskey et al., 2017). npc_v5 matched the teacher on demo states (BC loss 0.003)
+        /// but not on its own: it drifted closer to the leader than the teacher ever was and had
+        /// no data on what to do there (covariate shift). Pushing the teacher off course while
+        /// recording, and storing what the teacher *would* do, puts those states into the demos.
+        /// Returns a random unit move with probability <paramref name="noise"/>, else null.
+        /// </summary>
+        public static Vector2? DartMove(float noise, System.Random rng)
+        {
+            if (noise <= 0f || rng.NextDouble() >= noise) return null;
+            var a = rng.NextDouble() * 2.0 * System.Math.PI;
+            return new Vector2((float)System.Math.Cos(a), (float)System.Math.Sin(a));
         }
 
         void OnFell()
@@ -126,6 +155,7 @@ namespace PlaytestAI.Npc
             c[0] = move.x;
             c[1] = move.y;
             d[0] = to.y > 0.8f && _motor.Grounded ? 1 : 0;
+            _noiseMove = DartMove(teacherNoise, noiseRng);
         }
     }
 }

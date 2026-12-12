@@ -167,6 +167,18 @@ Bots are not only testers: their behaviour (and yours, playing with WASD) is rec
 ML-Agents demonstrations and used to train a companion NPC with behavioral cloning + GAIL,
 then fine-tuned with PPO. See [docs/npc-learning.md](docs/npc-learning.md).
 
+| Companion (3 seeds × 8 pairs × 120 s) | Time 2–5 m from the leader | Leader lost | Falls / min |
+|---|---|---|---|
+| scripted teacher | 86–88% | 0% | 0.02 |
+| first model (npc_v1) | 45% | n/a | n/a |
+| **release model (npc_v6)** | **75%** | 2% | 0.08 |
+
+The biggest jump came from reading ML-Agents' source, not from tuning: the trainer sends
+`clamp(output, −3, 3) / 3` to the game, while behavioral cloning fits the raw output to the
+teacher. The models copied the teacher perfectly and walked at a third of its speed
+(20% → 65%). The next step was DART demonstrations against covariate shift (65% → 75%).
+The model is still below its teacher.
+
 ## Roadmap
 
 - [x] **Phase 0: scaffold.** Telemetry schema, arena with planted bugs, random bots, detectors, evaluation, MCP server, CI
@@ -174,7 +186,7 @@ then fine-tuned with PPO. See [docs/npc-learning.md](docs/npc-learning.md).
 - [x] **Phase 2: MCP loop.** `run_playtest` → `wait_for_run` → `find_bugs` → `make_report` end-to-end over MCP stdio (`scripts/mcp_e2e.py`)
 - [x] **Phase 3: better detection.** Invisible-wall detector (exported visible geometry), perf-drop detector (Lasso on occupancy), push-direction blocks, map coverage
 - [x] **Phase 4: RL explorer.** PPO + curiosity; 94% coverage vs 86% for random bots; found 2 out-of-bounds bugs; `mixed` fleet
-- [ ] **Phase 5: NPC.** Demonstrations → BC/GAIL → PPO; compare with scripted teacher
+- [x] **Phase 5: NPC.** Demonstrations (with DART noise) → BC/GAIL → PPO; 75% of the time in the follow band vs 86–88% for the scripted teacher
 - [x] **Phase 6: regression.** `regress` CLI / `compare_builds` MCP tool: persistent new and fixed findings between run sets, `--fail-on-new` for CI
 - [ ] **Next.** Visual bug classifier on screenshots; regression gate on a CI runner with a Unity license
 

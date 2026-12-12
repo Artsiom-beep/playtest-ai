@@ -69,14 +69,20 @@ cd python; uv run playtest-ai benchmark p4_explorer --bot-type explorer --seeds 
    ```powershell
    cd python; uv run playtest-ai playtest --bot-type npc_teacher --record-demos --bots 8 --duration 300 --time-scale 5 --seed 1
    ```
-   Demos land in `data/demos/*.demo`. A human teacher is also possible: set
-   `scriptedTeacher = false` on the prefab and play the NPC with WASD + Space.
-2. **Imitation + RL.** `python/training/configs/npc_bc_gail.yaml`: behavioral cloning gives a fast
-   start, GAIL rewards behaving like the demos, and the extrinsic reward in `NpcAgent.cs`
-   (+ in the 2–5 m band, − when > 10 m away, −1 for falling) lets it improve on the teacher.
+   Demos land in `data/demos/*.demo`. While recording, 30% of the teacher's decisions are
+   executed as a random move, but the demo stores what the teacher *wanted* to do (DART,
+   `NpcAgent.DartMove`). That puts "pushed off course" states and their corrections into the
+   data. A human teacher is also possible: set `scriptedTeacher = false` on the prefab and play
+   the NPC with WASD + Space.
+2. **Imitation + RL.** `python/training/configs/npc_bc_gail.yaml`: behavioral cloning (for the
+   whole run) keeps the policy close to the teacher, weak GAIL rewards behaving like the demos,
+   and the extrinsic reward in `NpcAgent.cs` (+0.002 per step in the 2–5 m band, a penalty that
+   grows with the distance error outside it, −2 for falling) is what PPO optimises.
    ```powershell
-   ./python/training/train.ps1 -Behavior Npc -RunId npc_v1
+   ./python/training/train.ps1 -Behavior Npc -RunId npc_v6
    ```
+   Observations: vector to the leader, own velocity, grounded (7 floats) + down-angled rays.
+   Actions: move x/z (continuous) and jump (discrete).
 3. **Evaluation** on identical seeds:
    ```powershell
    cd python
@@ -84,6 +90,41 @@ cd python; uv run playtest-ai benchmark p4_explorer --bot-type explorer --seeds 
    uv run playtest-ai playtest --bot-type npc --run-id npc_model_eval --seed 42 --bots 8 --duration 180 --time-scale 5
    uv run playtest-ai npc-quality npc_teacher_eval; uv run playtest-ai npc-quality npc_model_eval
    ```
+   or the seeded benchmark used for the table below:
+   ```powershell
+   uv run playtest-ai npc-benchmark release_npc_v6 --bot-type npc --seeds 3 --pairs 8 --duration 120 --time-scale 5
+   ```
+
+### Results
+
+3 seeds × 8 leader/NPC pairs × 120 s; the leader is a random walker. Band = 2–5 m from the leader.
+
+| Model | Time in band | Mean distance | Time lost (> 15 m) | Falls / NPC-minute |
+|---|---|---|---|---|
+| scripted teacher | 86–88% | 2.6 m | 0% | 0.02 |
+| npc_v1 | 45% | n/a | n/a | n/a |
+| npc_v4 | 21% | 9.4 m | 14% | 0 |
+| npc_v5 (1M steps) | 65% | 3.6 m | 2% | 0.04 |
+| npc_v5 (2M steps) | 58% | 5.1 m | 8% | 0.06 |
+| **npc_v6 (release)** | **75%** (73–76% per seed) | 3.8 m | 2% | 0.08 |
+
+The NPC follows its leader and rarely loses it, but it does not beat its teacher: it still
+stops less sharply at 2.5 m and drifts too close. v6 trained on 16 clean + 16 DART demos (v5:
+16 clean), so the gain mixes the effect of DART with twice the data.
+
+### What went wrong on the way
+
+| Run | Symptom | Cause | Fix |
+|---|---|---|---|
+| npc_v1 | 45% in band; reward 0 for 0–2 m and 5–10 m | reward too flat | penalty grows with distance error |
+| npc_v2 | 37% in band, trailing right behind the leader | leader velocity in the observations: "move like the leader" explained most teacher actions (causal confusion, suspected) | observation removed (10 → 7), demos re-recorded |
+| npc_v3/v4 | 21% in band although BC loss ≈ 0; moved in the right direction (cos 0.93) at 1/3 of the teacher's speed | ML-Agents sends `clamp(output, −3, 3) / 3` to the agent, but BC fits the raw output to the teacher's actions | `NpcAgent.MoveInput` multiplies by 3 (EditMode test) |
+| npc_v5 | 65% in band; BC loss 0.003, but moved when the teacher would stop (1–2 m from the leader: 53% vs 7% of the time) | covariate shift: on its own trajectories the NPC reaches states the teacher's demos never show | DART demos |
+| npc_v5 → 2M | worse (58%) | more PPO pulled it away from the teacher | release model trained for 1M steps |
+
+The `/ 3` bug hid behind every earlier fix: v1–v4 all walked at a third of the teacher's speed,
+so the causal-confusion fix of v2 was never measured on its own. The explorer was not affected:
+pure PPO learned to saturate its outputs (median input 1.0).
 
 ## Telemetry as training data (ideas)
 

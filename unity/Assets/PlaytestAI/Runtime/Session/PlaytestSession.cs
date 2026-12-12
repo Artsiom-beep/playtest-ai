@@ -61,6 +61,8 @@ namespace PlaytestAI.Session
         public bool stopWhenDone = true;
         [Tooltip("Agent.MaxStep while training (physics steps; 4000 = 80 s of game time).")]
         public int trainingEpisodeSteps = 4000;
+        /// <summary>Share of teacher decisions replaced by a random move while recording demos (DART).</summary>
+        public const float DemoTeacherNoise = 0.3f;
 
         public static PlaytestSession Current { get; private set; }
 
@@ -159,8 +161,12 @@ namespace PlaytestAI.Session
             if (Request.record_demos && npc.TryGetComponent<DemonstrationRecorder>(out var rec))
             {
                 rec.DemonstrationDirectory = Path.Combine(PlaytestPaths.DataDir, "demos");
-                rec.DemonstrationName = $"npc_teacher_s{Request.seed}";
+                rec.DemonstrationName = $"npc_teacher_dart_s{Request.seed}";
                 rec.Record = true;
+                // DART: off-course states with the teacher's corrections (see NpcAgent.DartMove).
+                var agent = npc.GetComponent<NpcAgent>();
+                agent.teacherNoise = DemoTeacherNoise;
+                agent.noiseRng = new System.Random(Request.seed * 1000 + i);
             }
         }
 
