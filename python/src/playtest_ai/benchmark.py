@@ -134,7 +134,8 @@ def _wait_until_idle(timeout_s: float = 60.0) -> None:
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         try:
-            if not tools.unity_status().get("playing", False):
+            status = tools.unity_status()
+            if status.get("ready", True) and not status.get("playing", False):
                 return
         except (UnityBridgeError, httpx.HTTPError):
             pass  # not up yet

@@ -9,6 +9,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
+from playtest_ai import regression
 from playtest_ai.mcp_server import tools
 
 mcp = MCPServer("playtest-ai")
@@ -42,6 +43,16 @@ def compare_runs(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
 
 
 @mcp.tool()
+def compare_builds(baseline_prefix: str, candidate_prefix: str) -> dict[str, Any]:
+    """Regression check over run SETS (several seeds per build): runs <prefix>_s1, _s2, ...
+    (e.g. from benchmark). Reports findings persistent (>= 50% of runs) in the candidate but not
+    in the baseline ("new" = regressions) and the other way round ("fixed")."""
+    for p in (baseline_prefix, candidate_prefix):
+        tools._check_run_id(p)
+    return regression.compare_benchmarks(baseline_prefix, candidate_prefix)
+
+
+@mcp.tool()
 def run_playtest(
     bots: int = 8,
     duration_s: float = 120.0,
@@ -53,7 +64,8 @@ def run_playtest(
 ) -> dict[str, Any]:
     """Start a playtest in the open Unity Editor (Play Mode) with N bots for duration_s seconds.
 
-    bot_type: 'random' (baseline walker), 'explorer' (trained RL policy), 'npc' (walker
+    bot_type: 'random' (baseline walker), 'explorer' (trained RL policy), 'mixed' (explorers
+        and random walkers alternating: best coverage + recall), 'npc' (walker
         leaders, each followed by a trained companion NPC; score with npc_quality) or
         'npc_teacher' (same, NPCs driven by the scripted teacher).
     seed: 0 = random; fix it to reproduce a run. time_scale: speed-up (1-10).

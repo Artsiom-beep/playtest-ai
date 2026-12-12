@@ -26,6 +26,7 @@ Claude -> make_report("run_20261212_101500")         -> heatmap + HTML report
 | Fall-through | Bot drops below `kill_y`; last ground contact = location of the hole |
 | Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
 | Perf drops | Frame time regressed on per-cell bot occupancy (non-negative Lasso): *where* the lag comes from |
+| Out of bounds | Bot gets past the outer walls; reported where it left the playable area |
 
 Details and thresholds: [docs/bug-taxonomy.md](docs/bug-taxonomy.md).
 
@@ -45,7 +46,9 @@ against them. Unity numbers are means over 5 seeds × 16 random bots × 120 s
 | + secondary symptoms count as correct | 96% ± 8% | 39% ± 6% | 19 | e.g. `stuck` at the invisible wall points at the real bug |
 | + frictionless bot capsules | 96% ± 8% | 55% ± 5% | 10 | bots stopped "sticking" to walls mid-jump |
 | + level fix for bugs the tool found | 92% ± 10% | 79% ± 7% | 7.4 | see below |
-| + push-direction block rule | **96% ± 8%** | **79% ± 7%** | 7.6 | invisible wall 60% → 80% of runs |
+| + push-direction block rule | 96% ± 8% | 79% ± 7% | 7.6 | invisible wall 60% → 80% of runs |
+| + fall position at the floor crossing, anomaly-score threshold | **96% ± 8%** | **80% ± 5%** | 7.0 | made for the RL explorer (below), rescored on the same runs |
+| Release level (6 m walls, seeded spawn jitter), fresh runs | **100%** | 70% ± 5% | 8.0 | new data, nothing tuned on it |
 
 **The tool found real bugs nobody planted.** After the friction fix, most remaining "false"
 `stuck` findings clustered under the floating platforms and the raised end of the ramp: bot
@@ -53,7 +56,52 @@ capsules wedged their heads under slab edges. Those were genuine level-design bu
 fixed and an EditMode test now ray-casts under every platform
 ([docs/ai-workflow.md](docs/ai-workflow.md)).
 
-Synthetic data (`scripts/generate_synthetic_run.py`, used in CI): recall 100% (5/5), precision 78%.
+Synthetic data (`scripts/generate_synthetic_run.py`, used in CI): recall 100% (5/5), precision 100%.
+
+### An RL tester finds what random bots cannot
+
+`ExplorerAgent` is trained with PPO + curiosity to visit as many 2 m cells as it can. On the release
+level (5 seeds × 16 bots × 120 s, same detectors):
+
+| Fleet | Map coverage | Recall | Precision |
+|---|---|---|---|
+| 16 random walkers | 86% | **100%** | 70% ± 5% |
+| 16 RL explorers | 94% | 64% ± 8% | **80% ± 17%** |
+| 8 + 8 mixed (`--bot-type mixed`) | **96%** | 88% ± 10% | 66% ± 13% |
+
+![Map coverage over time](docs/img/coverage.png)
+
+Random walkers start faster but plateau at 86%; explorers keep opening the map. But explorers
+learned to *avoid* what hurt them in training: the buggy jump pad (it throws them out of the
+level) is found in 20% of runs, the invisible wall in none. Coverage and bug-finding are
+different goals, so the default fleet stays random, and `mixed` is there when coverage matters.
+
+On the way, the explorer found **two out-of-bounds bugs** that 10 random-bot benchmarks never
+hit, both by optimising against the real physics:
+
+1. **Stacking.** Explorers crowding the NE corner stood on each other's heads (the ground check
+   counted another bot as ground), jumped onto the 3 m outer wall and left the level. Coverage of
+   that model was 19%: every bot ran to the corner. Fix in `BotMotor`, PlayMode regression test.
+2. **Wall in jumping reach.** With stacking fixed, the next model jumped from the 2.4 m
+   High_Platform onto the 3 m wall. Walls raised to 6 m; an EditMode test checks every wall
+   against the highest platform + jump height.
+
+A new `out_of_bounds` detector reports both (0 findings on random-bot runs). Details:
+[docs/bug-taxonomy.md](docs/bug-taxonomy.md#real-unplanted-bugs-found-so-far).
+
+### Build-to-build regression check
+
+`playtest-ai regress <baseline> <candidate>` compares two run sets (several seeds per build).
+Findings are grouped across runs and only *persistent* ones (≥ 50% of runs) count, so random-bot
+noise does not raise false alarms; `--fail-on-new` turns it into a CI gate. On the level fix above
+it reports exactly what changed:
+
+```text
+$ uv run playtest-ai regress p1_nofriction p2_random
+new:   []
+fixed: stuck at (-0.1, 16.3) in 80% of baseline runs   <- under the floating High_Platform
+       stuck at (11.8, 4.2)  in 80% of baseline runs   <- under the raised end of the ramp
+```
 
 ## Architecture
 
@@ -63,16 +111,20 @@ flowchart LR
         Arena[TestArena scene<br/>planted bugs] --> Bots[Random / Explorer bots<br/>NPC agents]
         Bots --> Rec[TelemetryRecorder]
         Bridge[Editor HTTP bridge<br/>127.0.0.1:8765]
+        Player[Training player build<br/>-nographics]
     end
     Rec -->|JSONL| Data[(data/runs/&lt;run_id&gt;)]
     subgraph Py["Python (python/)"]
-        Data --> Detect[Detectors<br/>stuck / fall / anomalies]
+        Data --> Detect[Detectors<br/>stuck / fall / out of bounds / anomalies / perf]
         Detect --> Eval[Evaluation vs planted bugs]
         Detect --> Report[Heatmap + HTML report]
         MCP[MCP server] --> Detect
         MCP --> Bridge
         Train[ML-Agents training<br/>PPO + curiosity, BC + GAIL]
+        Bench[Benchmark + regression<br/>N seeds per build]
     end
+    Train <-->|gRPC| Player
+    Bench --> MCP
     Claude[Claude / any MCP client] <--> MCP
     Data -.demos.-> Train -.policies.-> Bots
 ```
@@ -121,9 +173,10 @@ then fine-tuned with PPO. See [docs/npc-learning.md](docs/npc-learning.md).
 - [x] **Phase 1: Unity MVP.** Headless runs from Unity, seeded multi-run benchmark, precision 18% → 79%
 - [x] **Phase 2: MCP loop.** `run_playtest` → `wait_for_run` → `find_bugs` → `make_report` end-to-end over MCP stdio (`scripts/mcp_e2e.py`)
 - [x] **Phase 3: better detection.** Invisible-wall detector (exported visible geometry), perf-drop detector (Lasso on occupancy), push-direction blocks, map coverage
-- [ ] **Phase 4: RL explorer.** Train `ExplorerAgent`; coverage and bugs-found vs random bots
+- [x] **Phase 4: RL explorer.** PPO + curiosity; 94% coverage vs 86% for random bots; found 2 out-of-bounds bugs; `mixed` fleet
 - [ ] **Phase 5: NPC.** Demonstrations → BC/GAIL → PPO; compare with scripted teacher
-- [ ] **Phase 6: extras.** Visual bug classifier on screenshots; build-to-build regression in CI
+- [x] **Phase 6: regression.** `regress` CLI / `compare_builds` MCP tool: persistent new and fixed findings between run sets, `--fail-on-new` for CI
+- [ ] **Next.** Visual bug classifier on screenshots; regression gate on a CI runner with a Unity license
 
 ## Repository layout
 

@@ -15,18 +15,20 @@ namespace PlaytestAI.Npc
     ///      a human playing the NPC with WASD, recorded by ML-Agents' DemonstrationRecorder.
     ///   2. RL fine-tuning with the reward below, so it surpasses its teachers.
     ///
-    /// Behavior name: "Npc". Observations: 10 floats + RayPerceptionSensor3D.
+    /// Behavior name: "Npc". Observations: 7 floats + RayPerceptionSensor3D.
     /// Actions: 2 continuous (move x, z) + 1 discrete branch of size 2 (jump).
     /// </summary>
     [RequireComponent(typeof(BotMotor))]
     public class NpcAgent : Agent
     {
         public const string BehaviorName = "Npc";
-        public const int ObservationSize = 10;
+        public const int ObservationSize = 7;
 
         public Transform leader;
         public float minDistance = 2f;
         public float maxDistance = 5f;
+        [Tooltip("npc_v1 used -1 and fell 8x more often than the teacher.")]
+        public float fallPenalty = -2f;
         [Tooltip("Heuristic mode: true = scripted follow (bot teacher), false = keyboard (human teacher).")]
         public bool scriptedTeacher = true;
 
@@ -70,8 +72,9 @@ namespace PlaytestAI.Npc
             sensor.AddObservation(toLeader / 20f);                                                   // 3
             sensor.AddObservation(_motor.Velocity / _motor.moveSpeed);                               // 3
             sensor.AddObservation(_motor.Grounded ? 1f : 0f);                                        // 1
-            var lv = _leaderMotor != null ? _leaderMotor.Velocity : Vector3.zero;
-            sensor.AddObservation(lv / _motor.moveSpeed);                                            // 3
+            // No leader velocity. npc_v1/v2 had it and learned "run the way the leader runs"
+            // (it explains most teacher actions in the demos) instead of "walk to the leader and
+            // stop": causal confusion. They trailed 0.8 m behind and never stopped.
         }
 
         public override void OnActionReceived(ActionBuffers actions)
@@ -80,14 +83,17 @@ namespace PlaytestAI.Npc
                 actions.DiscreteActions[0] == 1);
 
             if (leader == null) return;
+            // +0.002 per step inside the 2-5 m band, otherwise a penalty that grows with the
+            // distance error. npc_v1 had 0 reward for 0-2 m and 5-10 m, so it learned "roughly
+            // nearby" and was in the band only 45% of the time (teacher: 86%).
             var d = Vector3.Distance(leader.position, transform.position);
-            if (d >= minDistance && d <= maxDistance) AddReward(0.002f);
-            else if (d > maxDistance * 2f) AddReward(-0.002f);
+            var err = d < minDistance ? minDistance - d : Mathf.Max(0f, d - maxDistance);
+            AddReward(err == 0f ? 0.002f : -0.0005f * Mathf.Min(err, 10f));
         }
 
         void OnFell()
         {
-            AddReward(-1f);
+            AddReward(fallPenalty);
             EndEpisode();
         }
 

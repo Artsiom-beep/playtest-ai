@@ -89,9 +89,10 @@ def compare_runs(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
     return {"new_findings": new, "fixed_findings": fixed}
 
 
-# random: scripted walker; explorer: trained RL policy; npc / npc_teacher: walker leaders, each
-# followed by a companion NPC driven by the trained model / by the scripted teacher.
-BOT_TYPES = ("random", "explorer", "npc", "npc_teacher")
+# random: scripted walker; explorer: trained RL policy; mixed: both, alternating;
+# npc / npc_teacher: walker leaders, each followed by a companion NPC driven by the trained
+# model / by the scripted teacher.
+BOT_TYPES = ("random", "explorer", "mixed", "npc", "npc_teacher")
 
 
 def run_playtest(

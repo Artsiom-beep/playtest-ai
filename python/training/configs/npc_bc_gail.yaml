@@ -25,12 +25,14 @@ behaviors:
         strength: 1.0
       gail:
         gamma: 0.99
-        strength: 0.1
+        strength: 0.01  # npc_v1/v2: 0.1, and the GAIL reward (~30/episode) drowned the task reward
         demo_path: data/demos
     behavioral_cloning:
       demo_path: data/demos
       strength: 0.5
-      steps: 150000
-    max_steps: 500000
+      steps: 0   # 0 = for the whole run: BC keeps the policy close to the teacher while PPO
+                 # fine-tunes it (npc_v1/v2 stopped BC at 150k/300k and drifted away from it)
+    max_steps: 2000000
     time_horizon: 128
     summary_freq: 10000
+    checkpoint_interval: 500000

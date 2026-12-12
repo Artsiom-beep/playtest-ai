@@ -47,6 +47,7 @@ namespace PlaytestAI.Movement
             _spawn = transform.position;
         }
 
+        static readonly RaycastHit[] GroundHits = new RaycastHit[8];
         static PhysicsMaterial _noFriction;
 
         static PhysicsMaterial NoFriction => _noFriction ??= new PhysicsMaterial("BotNoFriction")
@@ -107,8 +108,21 @@ namespace PlaytestAI.Movement
             var radius = _capsule.radius * 0.9f;
             var origin = transform.position + _capsule.center;
             var distance = _capsule.height * 0.5f - radius + 0.1f;
-            return Physics.SphereCast(origin, radius, Vector3.down, out _, distance, groundMask,
+            var n = Physics.SphereCastNonAlloc(origin, radius, Vector3.down, GroundHits, distance, groundMask,
                 QueryTriggerInteraction.Ignore);
+            for (var i = 0; i < n; i++)
+            {
+                var hit = GroundHits[i];
+                // distance 0 = overlapping at the start (own capsule, a wall it is pressed into):
+                // not ground, same as Physics.SphereCast.
+                if (hit.distance <= 0f || hit.collider == _capsule) continue;
+                // Another character is not ground. Before this check, trained explorers crowding a
+                // corner stood on each other's heads, jumped onto the 3 m outer wall and left the
+                // level (out_of_bounds, docs/bug-taxonomy.md). Round frictionless heads: they slide off.
+                if (hit.collider.GetComponentInParent<BotMotor>() != null) continue;
+                return true;
+            }
+            return false;
         }
 
         public void Respawn()

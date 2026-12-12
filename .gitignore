@@ -44,3 +44,8 @@ results/
 Thumbs.db
 .idea/
 .vscode/
+
+# ML-Agents writes profiling timers into Assets at runtime
+unity/Assets/ML-Agents/
+unity/Assets/ML-Agents.meta
+results/

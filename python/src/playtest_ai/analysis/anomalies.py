@@ -54,9 +54,21 @@ def find_physics_anomalies(
     contamination: float = 0.002,
     seed: int = 0,
     min_bots: int = 2,
+    kill_y: float | None = None,
+    min_score: float = 0.79,
 ) -> list[Finding]:
     """`min_bots`: a real physics bug is reproducible, so it must affect at least this many
-    different bots at the same place. One-off outliers (a single awkward landing) are dropped."""
+    different bots at the same place. One-off outliers (a single awkward landing) are dropped.
+
+    `kill_y`: frames below it are ignored. A bot there has already fallen out of the world
+    (a `fall_through` / `out_of_bounds` finding); its free fall is not a physics bug.
+
+    `min_score`: IsolationForest anomaly score (0.5 = ordinary, near 1 = isolated) a finding
+    must reach. `contamination` alone always flags its top 0.2% of frames, even in runs with no
+    bug, e.g. the RL explorer's normal jumps. Over 25 benchmark runs every real anomaly scored
+    >= 0.81 and every false one <= 0.77."""
+    if kill_y is not None:
+        frames = frames.filter(pl.col("y") >= kill_y)
     feats = motion_features(frames, events)
     if feats.height < 50:
         return []
@@ -77,4 +89,4 @@ def find_physics_anomalies(
     for f in findings:
         near = np.hypot(ox - f.position[0], oz - f.position[2]) <= 3.0
         f.score = round(float(osc[near].max()), 3) if near.any() else 0.0
-    return findings
+    return [f for f in findings if f.score >= min_score]

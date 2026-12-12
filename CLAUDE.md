@@ -25,6 +25,9 @@ uv run playtest-ai synth --run-id demo; uv run playtest-ai analyze demo
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
 uv run playtest-ai benchmark <name> --seeds 5 --bots 16 --duration 120 --time-scale 5
 uv run playtest-ai benchmark <new_name> --rescore <old_name>
+# ML-Agents training (separate env in python/training, player build, see docs/npc-learning.md):
+& "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.PlayerBuilder.BuildTrainingPlayer
+./python/training/train.ps1 -Behavior Explorer -RunId explorer_v1   # or -Behavior Npc
 # Unity tests (Editor must be closed):
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -runTests -testPlatform EditMode -testResults results.xml
 ```
@@ -49,3 +52,8 @@ uv run playtest-ai benchmark <new_name> --rescore <old_name>
    C#: Unity conventions, namespaces `PlaytestAI.*`, no logic in `Update` that can live in `FixedUpdate` for physics.
 9. **English only** in code, comments, docs and commit messages.
 10. Keep `README.md` roadmap checkboxes and `docs/` current when a phase lands.
+11. **ML-Agents prefabs:** add the concrete `Agent` before `DecisionRequester` (its
+    `RequireComponent` otherwise adds a second, empty Agent). `AgentPrefabTests` guards this.
+12. Training env pins (`python/training/pyproject.toml`): Python 3.10.12, `setuptools<81`,
+    `torch 2.2.x` (torch 2.9+ exports ONNX through onnxscript/dynamo, untested with mlagents 1.1.0
+    and the Inference Engine). Do not bump blindly.

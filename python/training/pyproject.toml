@@ -8,6 +8,9 @@ requires-python = ">=3.10.1,<=3.10.12"  # mlagents 1.1.0 supports exactly this r
 dependencies = [
     "mlagents==1.1.0",
     "setuptools<81",  # mlagents imports pkg_resources, removed in setuptools 81
+    # Torch 2.9+ exports ONNX via the dynamo exporter (needs onnxscript, different opsets);
+    # stay on the line mlagents 1.1.0 was tested with.
+    "torch>=2.2,<2.3",
 ]
 
 [tool.uv]

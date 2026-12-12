@@ -180,7 +180,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Unity.ML-Agents::Unity.MLAgents.Policies.BehaviorParameters
   m_BrainParameters:
-    VectorObservationSize: 10
+    VectorObservationSize: 7
     NumStackedVectorObservations: 1
     m_ActionSpec:
       m_NumContinuousActions: 2
@@ -217,6 +217,7 @@ MonoBehaviour:
   leader: {fileID: 0}
   minDistance: 2
   maxDistance: 5
+  fallPenalty: -2
   scriptedTeacher: 1
 --- !u!114 &8256440981345705056
 MonoBehaviour:

@@ -26,8 +26,36 @@ no time limit, episodes of 4000 physics steps (80 s), agents reset to a random s
 ```
 
 Observations: position, velocity, grounded, novelty (1/√visits) of the current cell and of the
-cells 4 m away in ±x/±z, plus 9 down-angled rays (they "see" holes). Reward: novelty of the cell it
-is in, −0.5 for falling out of the world. The model is copied to
+cells 4 m away in ±x/±z, plus 9 down-angled rays (they "see" holes). Reward: +0.1 the first time
+it enters a 2 m cell in an episode, −0.5 for falling out of the world (ends the episode); PPO also
+gets a small curiosity bonus. Training curves also log `Explorer/Cells per episode` and
+`Explorer/Falls`.
+
+Five problems were found on the way (three in the reward/setup, two real level bugs):
+
+| Run | Symptom | Cause | Fix |
+|---|---|---|---|
+| explorer_v1 | reward plateau ~2.5 | novelty paid on *every* decision: idling earned 2.8 | pay only the first visit |
+| explorer_v2 | episodes ~50 decisions long | `RandomSpawnPoint()` put agents up to 300 m outside the arena | spawn at a real spawn point ± 1 m (EditMode test) |
+| explorer_v2 | (incentive) | −0.002/decision made dying (−0.5) cheaper than a full episode (−1.6) | no step cost |
+| explorer_v3 | coverage 19% in playtests: every bot ran to the NE corner and left the level | bots stood on each other's heads and climbed the 3 m wall (a real bug) | `BotMotor`: another bot is not ground |
+| explorer_v4 | episodes ~130 decisions, `Explorer/Falls` rising | jumped from the 2.4 m High_Platform onto the 3 m wall (a real bug) | walls 6 m |
+| explorer_v5 | full 800-decision episodes, ~125 new cells per episode, reward 12.5 | (none) | release model |
+
+Training curves were the first symptom every time, but the cause came from the **playtest
+telemetry** (where the bots went, `jump` events, last ground contact), the same data the bug
+detectors use.
+
+In playtests, explorers share one visit map (`shareVisitsInPlaytests`), so 16 bots spread out
+instead of running the same route. Release results (5 seeds × 16 bots × 120 s):
+
+| Fleet | Coverage @30 s | @60 s | @120 s | Bug recall |
+|---|---|---|---|---|
+| random | 71% | 81% | 86% | 100% |
+| explorer | 70% | 88% | 94% | 64% |
+| mixed (8 + 8) | 78% | 91% | 96% | 88% |
+
+The model is copied to
 `unity/Assets/PlaytestAI/Models/Explorer.onnx`; rebuild the arena so the prefab uses it, then:
 
 ```powershell

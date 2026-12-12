@@ -29,18 +29,21 @@ namespace PlaytestAI.Editor
             PlayerSettings.resizableWindow = true;
             PlayerSettings.usePlayerLog = true;
 
-            Directory.CreateDirectory(Path.GetDirectoryName(OutputPath));
+            // "-playtestBuildPath <exe>" builds elsewhere, e.g. while another training run
+            // still has the default player's files open.
+            var output = PlaytestAI.PlaytestPaths.CommandLineArg("-playtestBuildPath") ?? OutputPath;
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { ArenaBuilder.ScenePath },
-                locationPathName = OutputPath,
+                locationPathName = output,
                 target = BuildTarget.StandaloneWindows64,
                 options = BuildOptions.None,
             };
             var report = BuildPipeline.BuildPlayer(options);
             if (report.summary.result != BuildResult.Succeeded)
                 throw new System.Exception($"[PlaytestAI] Player build failed: {report.summary.result}");
-            Debug.Log($"[PlaytestAI] Training player built: {Path.GetFullPath(OutputPath)} " +
+            Debug.Log($"[PlaytestAI] Training player built: {Path.GetFullPath(output)} " +
                       $"({report.summary.totalSize / (1024 * 1024)} MB)");
         }
     }

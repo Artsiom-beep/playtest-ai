@@ -102,12 +102,14 @@ namespace PlaytestAI.Editor
                     Box(floor, $"Tile_{ix}_{iz}", center, new Vector3(Tile, 1f, Tile));
             }
 
-            // Outer walls.
+            // Outer walls. 6 m: the first 3 m walls were in jumping reach from the High_Platform
+            // (2.4 m + 1.8 m jump), and the trained RL explorer walked out of the level that way.
+            const float wallH = 6f;
             var walls = Child(arena, "Walls");
-            Box(walls, "Wall_N", new Vector3(0f, 1.5f, Half + 0.5f), new Vector3(2 * Half + 2f, 3f, 1f));
-            Box(walls, "Wall_S", new Vector3(0f, 1.5f, -Half - 0.5f), new Vector3(2 * Half + 2f, 3f, 1f));
-            Box(walls, "Wall_E", new Vector3(Half + 0.5f, 1.5f, 0f), new Vector3(1f, 3f, 2 * Half));
-            Box(walls, "Wall_W", new Vector3(-Half - 0.5f, 1.5f, 0f), new Vector3(1f, 3f, 2 * Half));
+            Box(walls, "Wall_N", new Vector3(0f, wallH / 2f, Half + 0.5f), new Vector3(2 * Half + 2f, wallH, 1f));
+            Box(walls, "Wall_S", new Vector3(0f, wallH / 2f, -Half - 0.5f), new Vector3(2 * Half + 2f, wallH, 1f));
+            Box(walls, "Wall_E", new Vector3(Half + 0.5f, wallH / 2f, 0f), new Vector3(1f, wallH, 2 * Half));
+            Box(walls, "Wall_W", new Vector3(-Half - 0.5f, wallH / 2f, 0f), new Vector3(1f, wallH, 2 * Half));
 
             // Platforming: steps up to a high platform, plus a ramp. All solid down to the floor:
             // the first version had floating slabs, and the Phase 1 benchmark found bots wedged

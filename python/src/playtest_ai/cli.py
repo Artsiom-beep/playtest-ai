@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from playtest_ai import benchmark
+from playtest_ai import benchmark, regression
 from playtest_ai.config import runs_dir
 from playtest_ai.mcp_server import tools
 from playtest_ai.synthetic import generate_run
@@ -51,6 +51,12 @@ def main(argv: list[str] | None = None) -> None:
     nb.add_argument("--pairs", type=int, default=8)
     nb.add_argument("--duration", type=float, default=180.0)
     nb.add_argument("--time-scale", type=float, default=5.0)
+
+    rg = sub.add_parser("regress", help="Build-to-build check: compare run sets <prefix>_s*")
+    rg.add_argument("baseline", help="Run-set prefix of the baseline build")
+    rg.add_argument("candidate", help="Run-set prefix of the candidate build")
+    rg.add_argument("--min-fraction", type=float, default=0.5)
+    rg.add_argument("--fail-on-new", action="store_true", help="Exit 1 on new findings (CI)")
 
     an = sub.add_parser("analyze", help="Find bugs in a run and print JSON")
     an.add_argument("run_id")
@@ -109,6 +115,13 @@ def main(argv: list[str] | None = None) -> None:
             args.name, seeds, args.bot_type, args.pairs, args.duration, args.time_scale
         )
         print(json.dumps(summary, indent=2))
+    elif args.cmd == "regress":
+        res = regression.compare_benchmarks(
+            args.baseline, args.candidate, min_fraction=args.min_fraction
+        )
+        print(json.dumps(res, indent=2))
+        if args.fail_on_new and res["new"]:
+            raise SystemExit(f"{len(res['new'])} new finding(s): regression")
     elif args.cmd == "npc-quality":
         print(json.dumps(tools.npc_quality(args.run_id), indent=2))
     elif args.cmd == "runs":

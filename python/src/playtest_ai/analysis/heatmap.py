@@ -19,6 +19,7 @@ MARKERS = {
     "fall_through": "v",
     "physics_anomaly": "*",
     "perf_drop": "s",
+    "out_of_bounds": "^",
 }
 
 

@@ -13,6 +13,10 @@ When a run ends, Unity also writes `run_complete.json` (`run_id`, `frames`, `dur
 | `frame` | every tick, per bot | `t` (game seconds since start), `bot_id`, `pos` [x,y,z] (capsule centre), `vel` [x,y,z], `grounded`, `input` [move_x, move_z, jump], `fps` (real, unscaled) |
 | `event` | on occurrence | `t`, `bot_id`, `name` (`jump`, `launched`, `fell_out_of_world`, `gave_up`, `respawn`, …) |
 
+Bot ids: `bot_XX` for `random` / `explorer` runs. `npc` / `npc_teacher` runs spawn pairs
+`leader_XX` (random walker playing the "player") and `npc_XX` (its companion); `meta.bot_count`
+counts both.
+
 Example:
 
 ```json

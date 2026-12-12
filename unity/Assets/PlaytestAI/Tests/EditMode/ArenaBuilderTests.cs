@@ -76,6 +76,29 @@ namespace PlaytestAI.Tests
         }
 
         [Test]
+        public void OuterWalls_AreOutOfJumpingReach()
+        {
+            // Regression test: the trained RL explorer jumped from the High_Platform (top 2.4 m)
+            // onto the 3 m north wall and walked out of the level (out_of_bounds). The highest
+            // the feet can get is the highest platform top plus a jump: v^2 / (2 g).
+            Physics.SyncTransforms();
+            var probe = new GameObject("Probe").AddComponent<PlaytestAI.Movement.BotMotor>();
+            var jumpVelocity = probe.jumpVelocity;
+            Object.DestroyImmediate(probe.gameObject);
+            var jumpHeight = jumpVelocity * jumpVelocity / (2f * -Physics.gravity.y);
+            var highestTop = _arena.transform.Find("Platforms").GetComponentsInChildren<Collider>()
+                .Max(c => c.bounds.max.y);
+            const float margin = 1f;  // the capsule needs to get its bottom over the edge
+            foreach (Transform wall in _arena.transform.Find("Walls"))
+            {
+                var top = wall.GetComponent<Collider>().bounds.max.y;
+                Assert.That(top, Is.GreaterThan(highestTop + jumpHeight + margin),
+                    $"{wall.name} top {top:0.0} m is reachable from a {highestTop:0.0} m platform " +
+                    $"(jump {jumpHeight:0.0} m)");
+            }
+        }
+
+        [Test]
         public void BugMarkers_MatchDocumentedPositions()
         {
             var bugs = _arena.GetComponentsInChildren<PlantedBug>().ToDictionary(b => b.kind, b => b.transform.position);

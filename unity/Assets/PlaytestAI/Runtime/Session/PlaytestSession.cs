@@ -24,7 +24,10 @@ namespace PlaytestAI.Session
         /// <summary>Number of bots; for "npc" runs, number of leader + companion pairs.</summary>
         public int bots = 4;
         public float duration_s = 60f;
-        /// <summary>"random", "explorer", "npc" (trained NPC model) or "npc_teacher" (scripted NPC).</summary>
+        /// <summary>
+        /// "random", "explorer" (trained RL tester), "mixed" (explorers and random bots
+        /// alternating), "npc" (trained NPC model) or "npc_teacher" (scripted NPC).
+        /// </summary>
         public string bot_type = "random";
         /// <summary>0 = pick from the clock. Same seed + same build = same bot decisions.</summary>
         public int seed;
@@ -75,8 +78,9 @@ namespace PlaytestAI.Session
             Request = LoadRequest();
             var recorder = GetComponent<TelemetryRecorder>();
             var isNpc = Request.bot_type == "npc" || Request.bot_type == "npc_teacher";
+            var mixed = Request.bot_type == "mixed";
             var prefab = Request.bot_type == "explorer" ? explorerBotPrefab : randomBotPrefab;
-            if (prefab == null || (isNpc && npcPrefab == null))
+            if (prefab == null || ((isNpc || mixed) && (isNpc ? npcPrefab : explorerBotPrefab) == null))
             {
                 Debug.LogError($"[PlaytestAI] No prefab for bot_type '{Request.bot_type}'.");
                 yield break;
@@ -91,8 +95,13 @@ namespace PlaytestAI.Session
 
             for (var i = 0; i < Request.bots; i++)
             {
+                // Seeded jitter (up to 1 m): without it a trained (deterministic) explorer played
+                // the exact same run for every seed, and a 5-seed benchmark was really 1 sample.
                 var spawn = SpawnPoint(i);
-                var bot = SpawnBot(prefab, spawn, isNpc ? $"leader_{i:00}" : $"bot_{i:00}", i);
+                if (!Request.training)
+                    spawn += new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f, UnityEngine.Random.Range(-1f, 1f));
+                var botPrefab = mixed && i % 2 == 0 ? explorerBotPrefab : prefab;
+                var bot = SpawnBot(botPrefab, spawn, isNpc ? $"leader_{i:00}" : $"bot_{i:00}", i);
                 if (isNpc) SpawnNpc(bot, spawn + new Vector3(-2f, 0f, 0f), i);
             }
 
@@ -112,8 +121,15 @@ namespace PlaytestAI.Session
             return spawnPoints[i % n].position + new Vector3(i / n * 1.2f, 0f, 0f);
         }
 
-        /// <summary>A random spawn point (used to reset agents between training episodes).</summary>
-        public Vector3 RandomSpawnPoint() => SpawnPoint(UnityEngine.Random.Range(0, 1024));
+        /// <summary>A random spawn point with up to 1 m jitter (resets agents between training episodes).</summary>
+        public Vector3 RandomSpawnPoint()
+        {
+            // Not SpawnPoint(Random.Range(0, 1024)): its per-index offset (i / n * 1.2 m) put most
+            // agents hundreds of metres outside the arena, so episodes were a fall from the sky.
+            if (spawnPoints == null || spawnPoints.Length == 0) return Vector3.up;
+            var p = spawnPoints[UnityEngine.Random.Range(0, spawnPoints.Length)].position;
+            return p + new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f, UnityEngine.Random.Range(-1f, 1f));
+        }
 
         GameObject SpawnBot(GameObject prefab, Vector3 spawn, string name, int i)
         {

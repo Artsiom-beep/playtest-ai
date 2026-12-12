@@ -18,4 +18,5 @@ def test_server_registers_all_tools() -> None:
         "wait_for_run",
         "unity_status",
         "npc_quality",
+        "compare_builds",
     }

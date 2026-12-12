@@ -16,8 +16,12 @@ namespace PlaytestAI.Editor.Bridge
     /// Binds 127.0.0.1 only. Requests are handled on a background thread; anything touching
     /// Unity APIs is queued to the main thread via EditorApplication.update.
     ///
-    ///   GET  /status    {"playing":bool,"scene":str,"run_id":str|null}
-    ///   POST /playtest  {"run_id":str,"bots":int,"duration_s":float,"bot_type":"random"|"explorer"}
+    ///   GET  /status    {"ready":bool,"playing":bool,"scene":str,"run_id":str|null}
+    ///   POST /playtest  PlaytestRequest JSON (see PlaytestSession.cs); 503 while not ready
+    ///
+    /// A freshly started Editor imports and recompiles, which reloads the domain and wipes every
+    /// static field. So an accepted request is written to the pending-request file at once (not
+    /// kept in memory), and Pump starts Play Mode from that file once the Editor is ready again.
     /// </summary>
     [InitializeOnLoad]
     public static class PlaytestBridgeServer
@@ -28,11 +32,18 @@ namespace PlaytestAI.Editor.Bridge
 
         static HttpListener _listener;
         static Thread _thread;
-        static readonly ConcurrentQueue<Action> MainThread = new ConcurrentQueue<Action>();
         static volatile string _statusJson = "{}";
+        static volatile bool _ready;
+        static volatile bool _playing;
+        static string _pendingFile; // cached on the main thread: Application.dataPath is main-thread only
+        static readonly object PendingLock = new object();
+        static double _loadedAt;
+        const double SettleSeconds = 2.0; // Editor must be idle this long after a (re)load
 
         static PlaytestBridgeServer()
         {
+            _pendingFile = PlaytestAI.PlaytestPaths.PendingRequestFile;
+            _loadedAt = EditorApplication.timeSinceStartup;
             EditorApplication.update += Pump;
             AssemblyReloadEvents.beforeAssemblyReload += Stop;
             EditorApplication.quitting += Stop;
@@ -86,13 +97,23 @@ namespace PlaytestAI.Editor.Bridge
 
         static void Pump()
         {
+            var busy = EditorApplication.isCompiling || EditorApplication.isUpdating ||
+                       EditorApplication.isPlayingOrWillChangePlaymode;
+            if (busy) _loadedAt = EditorApplication.timeSinceStartup;
+            _playing = EditorApplication.isPlayingOrWillChangePlaymode;
+            _ready = _listener != null && !busy && EditorApplication.timeSinceStartup - _loadedAt > SettleSeconds;
+
             var session = PlaytestSession.Current;
             var runId = EditorApplication.isPlaying && session != null && session.Request != null
                 ? "\"" + session.Request.run_id + "\""
                 : "null";
-            _statusJson = "{\"playing\":" + (EditorApplication.isPlaying ? "true" : "false") +
+            _statusJson = "{\"ready\":" + (_ready ? "true" : "false") +
+                          ",\"playing\":" + (_playing ? "true" : "false") +
                           ",\"scene\":\"" + EditorSceneManager.GetActiveScene().name + "\",\"run_id\":" + runId + "}";
-            while (MainThread.TryDequeue(out var action)) action();
+
+            // Start a run accepted over HTTP (possibly before a domain reload). Only when this
+            // Editor is a bridge: PlayMode tests use the same file and load the scene themselves.
+            if (_ready && File.Exists(_pendingFile)) StartPlaytest();
         }
 
         static void Serve()
@@ -121,36 +142,48 @@ namespace PlaytestAI.Editor.Bridge
                 string body;
                 using (var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8)) body = reader.ReadToEnd();
                 var req = JsonUtility.FromJson<PlaytestRequest>(body);
-            req.training = false; // training runs in the standalone player, never via the bridge
                 if (req == null || string.IsNullOrEmpty(req.run_id))
                 {
                     Reply(ctx, 400, "{\"error\":\"run_id is required\"}");
                     return;
                 }
-                if (_statusJson.Contains("\"playing\":true"))
+                req.training = false; // training runs in the standalone player, never via the bridge
+                lock (PendingLock)
                 {
-                    Reply(ctx, 409, "{\"error\":\"a playtest is already running\"}");
-                    return;
+                    if (_playing || File.Exists(_pendingFile))
+                    {
+                        Reply(ctx, 409, "{\"error\":\"a playtest is already running\"}");
+                        return;
+                    }
+                    if (!_ready)
+                    {
+                        Reply(ctx, 503, "{\"error\":\"editor is busy (importing, compiling or starting); retry\"}");
+                        return;
+                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(_pendingFile));
+                    File.WriteAllText(_pendingFile, JsonUtility.ToJson(req));
                 }
-                MainThread.Enqueue(() => StartPlaytest(req));
                 Reply(ctx, 202, "{\"accepted\":true,\"run_id\":\"" + Escape(req.run_id) + "\"}");
                 return;
             }
             Reply(ctx, 404, "{\"error\":\"not found\"}");
         }
 
-        static void StartPlaytest(PlaytestRequest req)
+        /// <summary>Main thread. PlaytestSession reads and deletes the pending file on Start.</summary>
+        static void StartPlaytest()
         {
-            if (EditorApplication.isPlaying) return;
-            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                File.Delete(_pendingFile); // user cancelled: drop the request
+                return;
+            }
             if (EditorSceneManager.GetActiveScene().path != ArenaBuilder.ScenePath)
             {
                 if (!File.Exists(ArenaBuilder.ScenePath)) ArenaBuilder.Build();
                 EditorSceneManager.OpenScene(ArenaBuilder.ScenePath);
             }
-            var file = PlaytestAI.PlaytestPaths.PendingRequestFile;
-            Directory.CreateDirectory(Path.GetDirectoryName(file));
-            File.WriteAllText(file, JsonUtility.ToJson(req));
+            _ready = false;
+            _playing = true;
             EditorApplication.isPlaying = true;
         }
 

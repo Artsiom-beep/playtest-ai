@@ -43,10 +43,10 @@ BASE_FRAME_MS = 16.7
 HOTSPOT_MS_PER_BOT = 6.0  # LaggyZone.costMsPerBot
 
 DEFAULT_BOXES = [
-    VisibleBox(name="Wall_N", min=(-21.0, 0.0, 20.0), max=(21.0, 3.0, 21.0)),
-    VisibleBox(name="Wall_S", min=(-21.0, 0.0, -21.0), max=(21.0, 3.0, -20.0)),
-    VisibleBox(name="Wall_E", min=(20.0, 0.0, -20.0), max=(21.0, 3.0, 20.0)),
-    VisibleBox(name="Wall_W", min=(-21.0, 0.0, -20.0), max=(-20.0, 3.0, 20.0)),
+    VisibleBox(name="Wall_N", min=(-21.0, 0.0, 20.0), max=(21.0, 6.0, 21.0)),
+    VisibleBox(name="Wall_S", min=(-21.0, 0.0, -21.0), max=(21.0, 6.0, -20.0)),
+    VisibleBox(name="Wall_E", min=(20.0, 0.0, -20.0), max=(21.0, 6.0, 20.0)),
+    VisibleBox(name="Wall_W", min=(-21.0, 0.0, -20.0), max=(-20.0, 6.0, 20.0)),
     # The trap pit is visible (walls and floor): being trapped there is still a bug.
     VisibleBox(name="Pit", min=(13.5, -3.0, 13.5), max=(16.5, 0.0, 16.5)),
 ]
