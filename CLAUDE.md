@@ -13,7 +13,7 @@ this to AI agents. The same data trains NPCs (ML-Agents: BC + GAIL, then PPO).
 - `unity/Assets/PlaytestAI/Runtime`: game-side code (`PlaytestAI.Runtime` asmdef)
 - `unity/Assets/PlaytestAI/Editor`: `ArenaBuilder` (level from code), `Bridge/PlaytestBridgeServer` (HTTP for MCP)
 - `unity/Assets/PlaytestAI/Tests/EditMode`: NUnit tests
-- `python/src/playtest_ai`: `telemetry` (schema + loader), `analysis` (detectors), `evaluation`, `reports`, `bridge`, `mcp_server`
+- `python/src/playtest_ai`: `telemetry` (schema + loader), `analysis` (detectors), `vision` (screenshots, cell features, visual classifier), `evaluation`, `reports`, `bridge`, `mcp_server`
 - `python/training`: separate uv env + ML-Agents YAML configs (mlagents pins old deps; never merge into the main env)
 - `docs/`: keep in sync with code
 
@@ -25,6 +25,10 @@ uv run playtest-ai synth --run-id demo; uv run playtest-ai analyze demo
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
 uv run playtest-ai benchmark <name> --seeds 5 --bots 16 --duration 120 --time-scale 5
 uv run playtest-ai benchmark <new_name> --rescore <old_name>
+# Visual classifier: train on random visual bugs, test on the level's fixed ones (never tune on them)
+uv run playtest-ai benchmark vis_train --seeds 8 --first-seed 101 --bots 8 --screenshots --visual-bugs random
+uv run playtest-ai benchmark vis_test --seeds 5 --screenshots
+uv run playtest-ai visual-train vis_train --test-prefix vis_test
 # ML-Agents training (separate env in python/training, player build, see docs/npc-learning.md):
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.PlayerBuilder.BuildTrainingPlayer
 ./python/training/train.ps1 -Behavior Explorer -RunId explorer_v1   # or -Behavior Npc

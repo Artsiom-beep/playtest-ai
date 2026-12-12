@@ -13,13 +13,15 @@ the `type` field:
 - event        discrete gameplay event (respawn, jump, gave_up, ...)
 
 v2: added `visible_box`; planted kind `stuck_corner` became `stuck_trap`; `perf_hotspot`.
+Additive since v2 (old runs stay valid): visual planted bug kinds, and the optional
+`runs/<run_id>/shots.jsonl` of `shot` records (first-person screenshots, see `Shot`).
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, model_validator
 
 SCHEMA_VERSION = 2
 
@@ -39,8 +41,19 @@ class Meta(BaseModel):
     kill_y: float = -10.0
 
 
+VisualBugKind = Literal["missing_material", "render_hole", "stretched_texture"]
+VISUAL_BUG_KINDS: tuple[str, ...] = ("missing_material", "render_hole", "stretched_texture")
+
 PlantedBugKind = Literal[
-    "stuck_trap", "collider_hole", "invisible_wall", "physics_spike", "perf_hotspot"
+    "stuck_trap",
+    "collider_hole",
+    "invisible_wall",
+    "physics_spike",
+    "perf_hotspot",
+    # Visual bugs: they play fine and look wrong; found in screenshots, not in movement.
+    "missing_material",
+    "render_hole",
+    "stretched_texture",
 ]
 
 
@@ -85,6 +98,42 @@ RecordAdapter: TypeAdapter[Record] = TypeAdapter(Record)
 
 def parse_line(line: str) -> Record:
     return RecordAdapter.validate_json(line)
+
+
+class Shot(BaseModel):
+    """One first-person screenshot (a line of shots.jsonl; image in `file`, relative to the run).
+
+    The image is split into `grid` x `grid` cells, listed row-major with row 0 at the top.
+    `hits[i]`: world point where the camera ray through the centre of cell i hits geometry, None
+    for sky (what a depth buffer gives a game). `near[i]`: the nearest point of cell i over a
+    4 x 4 grid of rays (min-pooled depth): a small object in front of a wall is in `near`, while
+    the centre ray may pass it. `labels[i]`: the planted visual bug covering at least a quarter of
+    the cell's rays, "" for none. Labels are ground truth: training and evaluation only.
+    """
+
+    type: Literal["shot"] = "shot"
+    t: float = Field(ge=0)
+    bot_id: str
+    file: str
+    cam_pos: Vec3
+    yaw: float
+    pitch: float
+    fov: float
+    grid: int = Field(ge=1, le=64)
+    hits: list[Vec3 | None]
+    near: list[Vec3 | None]
+    labels: list[Literal["", "missing_material", "render_hole", "stretched_texture"]]
+
+    @model_validator(mode="after")
+    def _cells_match_grid(self) -> Shot:
+        n = self.grid * self.grid
+        if not len(self.hits) == len(self.near) == len(self.labels) == n:
+            raise ValueError(f"shot needs grid*grid = {n} hits, near points and labels")
+        return self
+
+
+def parse_shot(line: str) -> Shot:
+    return Shot.model_validate_json(line)
 
 
 def dump_record(record: BaseModel) -> str:

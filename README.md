@@ -27,14 +27,15 @@ Claude -> make_report("run_20261212_101500")         -> heatmap + HTML report
 | Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
 | Perf drops | Frame time regressed on per-cell bot occupancy (non-negative Lasso): *where* the lag comes from |
 | Out of bounds | Bot gets past the outer walls; reported where it left the playable area |
+| Visual bugs | Missing material, holes in rendering, stretched textures: a classifier on bot screenshots, located in 3D from the camera rays |
 
 Details and thresholds: [docs/bug-taxonomy.md](docs/bug-taxonomy.md).
 
 ### Measured, not eyeballed
 
-The test level has **five bugs planted on purpose** (a pit you cannot jump out of, a floor patch
+The test level has **five gameplay bugs planted on purpose** (a pit you cannot jump out of, a floor patch
 without a collider, an invisible wall, a jump pad with a 10× force typo, a zone that costs 6 ms
-per frame per bot). Their positions are written into the telemetry, and the detectors are scored
+per frame per bot; three visual bugs are covered below). Their positions are written into the telemetry, and the detectors are scored
 against them. Unity numbers are means over 5 seeds × 16 random bots × 120 s
 (`playtest-ai benchmark`):
 
@@ -103,6 +104,34 @@ fixed: stuck at (-0.1, 16.3) in 80% of baseline runs   <- under the floating Hig
        stuck at (11.8, 4.2)  in 80% of baseline runs   <- under the raised end of the ramp
 ```
 
+### Visual bugs from screenshots
+
+Telemetry cannot see a magenta crate or a floor that is not drawn. With `screenshots: true`, up
+to 8 bots save a 128 × 128 first-person shot every second, plus per 16 × 16 px cell the 3D point
+the camera rays hit (what a depth buffer gives a game) and, for evaluation only, which planted bug
+is drawn there. Gradient-boosted trees classify each cell from colour, edge structure (structure
+tensor of the cell and its neighbours) and geometry; buggy cells from many shots are clustered in
+3D into findings. Three bugs are planted: a crate with Unity's error shader, a floor patch drawn
+with a hole but still walkable, a floor patch with texture mapping squashed 8×.
+
+The classifier never sees those three. It is trained on runs where they are removed and 9 random
+ones are planted instead (`--visual-bugs random`, 8 runs); its two thresholds are chosen by
+leave-one-run-out on the training runs only. Test: 5 fresh runs of the normal level.
+
+| Held-out test (5 runs × 16 bots × 120 s) | Result |
+|---|---|
+| Planted visual bugs found | **15 / 15** (3 per run, every run) |
+| False visual findings | **0** |
+| All detectors, all 8 planted bugs | recall 100%, precision 82% (75% without screenshots) |
+| Per cell (8 × 8 per shot), precision / recall | missing material 0.95 / 0.85, render hole 0.84 / 0.78, stretched texture 0.56 / 0.16 |
+
+The first version had 1–3 false findings per run: magenta "seen" on the wall behind small distant
+crates (the cell's centre ray passed the crate), and the real pit read as a render hole. Both were
+fixed with geometry, not more model: 4 × 4 rays per cell (nearest point, depth gap) and the
+height of the hit points around a cell (a real pit is deep; a render hole is floor-level). The
+stretched texture is weak per cell, since a 16 px cell near the camera holds less than one
+checker square, but a finding only needs the spot in 8 screenshots.
+
 ## Architecture
 
 ```mermaid
@@ -156,6 +185,10 @@ Headless (no Editor window), e.g. for benchmarks:
 cd python
 uv run playtest-ai playtest --bots 16 --duration 120 --time-scale 5 --seed 1   # one seeded run
 uv run playtest-ai benchmark mybench --seeds 5                                  # recall/precision over 5 seeds
+# Visual bug classifier: training runs with random visual bugs, then held-out runs of the level
+uv run playtest-ai benchmark vis_train --seeds 8 --first-seed 101 --bots 8 --screenshots --visual-bugs random
+uv run playtest-ai benchmark vis_test --seeds 5 --screenshots
+uv run playtest-ai visual-train vis_train --test-prefix vis_test                  # -> data/models/
 ```
 
 MCP in Claude Code: the repo's `.mcp.json` registers the server; open the repo in Claude Code and
@@ -188,7 +221,8 @@ The model is still below its teacher.
 - [x] **Phase 4: RL explorer.** PPO + curiosity; 94% coverage vs 86% for random bots; found 2 out-of-bounds bugs; `mixed` fleet
 - [x] **Phase 5: NPC.** Demonstrations (with DART noise) → BC/GAIL → PPO; 75% of the time in the follow band vs 86–88% for the scripted teacher
 - [x] **Phase 6: regression.** `regress` CLI / `compare_builds` MCP tool: persistent new and fixed findings between run sets, `--fail-on-new` for CI
-- [ ] **Next.** Visual bug classifier on screenshots; regression gate on a CI runner with a Unity license
+- [x] **Phase 7: visual bugs.** Screenshots + per-cell ray geometry, gradient-boosted cell classifier trained on randomly placed bugs; 15/15 held-out planted visual bugs, 0 false visual findings
+- [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout
 

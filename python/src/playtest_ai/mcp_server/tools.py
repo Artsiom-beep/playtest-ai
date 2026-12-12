@@ -9,17 +9,23 @@ import json
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from playtest_ai.analysis import find_all
 from playtest_ai.analysis.coverage import coverage
+from playtest_ai.analysis.findings import Finding
 from playtest_ai.analysis.heatmap import render_heatmap
 from playtest_ai.analysis.npc import npc_metrics
+from playtest_ai.analysis.visual import find_visual_bugs
 from playtest_ai.bridge import UnityClient
 from playtest_ai.config import run_path, runs_dir
 from playtest_ai.evaluation import evaluate
 from playtest_ai.reports import write_report
-from playtest_ai.telemetry.loader import TELEMETRY_FILE, load_run
+from playtest_ai.telemetry.loader import TELEMETRY_FILE, RunData, load_run
+from playtest_ai.telemetry.schema import VISUAL_BUG_KINDS, PlantedBug
+from playtest_ai.vision import model as vision_model
+from playtest_ai.vision.shots import has_shots
 
 COMPLETE_MARKER = "run_complete.json"
 _RUN_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -42,28 +48,46 @@ def list_runs() -> dict[str, Any]:
     return {"runs": runs}
 
 
-def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
-    run = load_run(run_path(_check_run_id(run_id)))
+def _analyse(
+    folder: Path, include_anomalies: bool = True
+) -> tuple[RunData, list[Finding], list[PlantedBug], str]:
+    """All detectors on one run: telemetry detectors, plus the screenshot classifier when the run
+    has screenshots and a model was trained. Returns the planted bugs the result can be scored
+    against: visual planted bugs only count when screenshots were actually analysed."""
+    run = load_run(folder)
     findings = find_all(run, include_anomalies=include_anomalies)
+    if not has_shots(folder):
+        status = "no screenshots"
+    elif (model := vision_model.load()) is None:
+        status = "no model: run `playtest-ai visual-train`"
+    else:
+        findings += find_visual_bugs(folder, model)
+        status = "ok"
+    bugs = [b for b in run.planted_bugs if status == "ok" or b.kind not in VISUAL_BUG_KINDS]
+    return run, findings, bugs, status
+
+
+def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
+    run, findings, bugs, visual = _analyse(run_path(_check_run_id(run_id)), include_anomalies)
     result: dict[str, Any] = {
         "run_id": run_id,
         "scene": run.meta.scene,
         "findings": [f.model_dump() for f in findings],
         # How much of the map the bots saw: bugs can only be found where bots go.
         "coverage": coverage(run.frames),
+        "visual": {"status": visual},
     }
-    if run.planted_bugs:
-        result["evaluation"] = evaluate(findings, run.planted_bugs).model_dump()
+    if bugs:
+        result["evaluation"] = evaluate(findings, bugs).model_dump()
     return result
 
 
 def make_report(run_id: str) -> dict[str, Any]:
     """Render heatmap + HTML report into runs/<run_id>/ and return their paths."""
     folder = run_path(_check_run_id(run_id))
-    run = load_run(folder)
-    findings = find_all(run)
+    run, findings, bugs, _ = _analyse(folder)
     png = render_heatmap(run.frames, folder / "heatmap.png", findings, title=f"Run {run_id}")
-    ev = evaluate(findings, run.planted_bugs) if run.planted_bugs else None
+    ev = evaluate(findings, bugs) if bugs else None
     html = write_report(run, findings, png, folder / "report.html", ev)
     return {"heatmap": str(png), "report": str(html), "findings": len(findings)}
 
@@ -93,6 +117,7 @@ def compare_runs(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
 # npc / npc_teacher: walker leaders, each followed by a companion NPC driven by the trained
 # model / by the scripted teacher.
 BOT_TYPES = ("random", "explorer", "mixed", "npc", "npc_teacher")
+VISUAL_BUG_MODES = ("planted", "random")
 
 
 def run_playtest(
@@ -103,11 +128,17 @@ def run_playtest(
     time_scale: float = 1.0,
     run_id: str | None = None,
     record_demos: bool = False,
+    screenshots: bool = False,
+    visual_bugs: str = "planted",
 ) -> dict[str, Any]:
     """Ask the open Unity Editor to start a playtest. Telemetry appears in runs/<run_id>/.
 
     record_demos (npc_teacher only): also save ML-Agents demonstrations to data/demos.
+    screenshots: also save first-person screenshots of up to 8 bots (visual bug classifier).
+    visual_bugs: "planted" (the level's fixed visual bugs) or "random" (training data).
     """
+    if visual_bugs not in VISUAL_BUG_MODES:
+        raise ValueError(f"visual_bugs must be one of {VISUAL_BUG_MODES}")
     if not 1 <= bots <= 64:
         raise ValueError("bots must be between 1 and 64")
     if not 5 <= duration_s <= 3600:
@@ -122,7 +153,7 @@ def run_playtest(
         raise ValueError("record_demos needs bot_type 'npc_teacher'")
     run_id = _check_run_id(run_id or datetime.now(timezone.utc).strftime("run_%Y%m%d_%H%M%S"))
     reply = UnityClient().start_playtest(
-        run_id, bots, duration_s, bot_type, seed, time_scale, record_demos
+        run_id, bots, duration_s, bot_type, seed, time_scale, record_demos, screenshots, visual_bugs
     )
     return {
         "run_id": run_id,
@@ -136,7 +167,12 @@ def run_status(run_id: str) -> dict[str, Any]:
     folder = run_path(_check_run_id(run_id))
     marker = folder / COMPLETE_MARKER
     if marker.is_file():
-        return {"run_id": run_id, "state": "complete", **json.loads(marker.read_text("utf-8"))}
+        try:
+            info = json.loads(marker.read_text("utf-8"))
+        except json.JSONDecodeError:
+            # Unity is still writing the marker (seen as an empty file): not complete yet.
+            return {"run_id": run_id, "state": "recording"}
+        return {"run_id": run_id, "state": "complete", **info}
     if (folder / TELEMETRY_FILE).is_file():
         return {"run_id": run_id, "state": "recording"}
     return {"run_id": run_id, "state": "pending"}

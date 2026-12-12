@@ -50,6 +50,41 @@ namespace PlaytestAI.Telemetry
                    ",\"name\":" + Str(name) + "}";
         }
 
+        /// <summary>
+        /// One screenshot of one bot (shots.jsonl). Per grid cell, row-major with row 0 at the top
+        /// of the image: <paramref name="hits"/> = world point where the camera ray through the cell
+        /// centre hits geometry (null = sky); <paramref name="labels"/> = planted visual bug kind
+        /// drawn there, "" = none (ground truth, used for training and evaluation only).
+        /// </summary>
+        public static string Shot(float t, string botId, string file, Vector3 camPos, float yaw, float pitch,
+            float fov, int grid, Vector3?[] hits, Vector3?[] near, string[] labels)
+        {
+            var sb = new StringBuilder(256 + hits.Length * 48);
+            sb.Append("{\"type\":\"shot\",\"t\":").Append(Num(t)).Append(",\"bot_id\":").Append(Str(botId))
+                .Append(",\"file\":").Append(Str(file)).Append(",\"cam_pos\":").Append(Vec(camPos))
+                .Append(",\"yaw\":").Append(Num(yaw)).Append(",\"pitch\":").Append(Num(pitch))
+                .Append(",\"fov\":").Append(Num(fov)).Append(",\"grid\":").Append(grid.ToString(CultureInfo.InvariantCulture))
+                .Append(",\"hits\":[");
+            for (var i = 0; i < hits.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(hits[i].HasValue ? Vec(hits[i].Value) : "null");
+            }
+            sb.Append("],\"near\":[");
+            for (var i = 0; i < near.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(near[i].HasValue ? Vec(near[i].Value) : "null");
+            }
+            sb.Append("],\"labels\":[");
+            for (var i = 0; i < labels.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(Str(labels[i] ?? ""));
+            }
+            return sb.Append("]}").ToString();
+        }
+
         public static string Num(float v)
         {
             // 3 decimals = millimetre precision; keeps files small.

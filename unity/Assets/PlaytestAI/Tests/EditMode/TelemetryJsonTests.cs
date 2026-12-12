@@ -66,6 +66,24 @@ namespace PlaytestAI.Tests
             Assert.AreEqual("invisible_wall", PlantedBug.ToSnakeCase(PlantedBugKind.InvisibleWall));
             Assert.AreEqual("physics_spike", PlantedBug.ToSnakeCase(PlantedBugKind.PhysicsSpike));
             Assert.AreEqual("perf_hotspot", PlantedBug.ToSnakeCase(PlantedBugKind.PerfHotspot));
+            Assert.AreEqual("missing_material", PlantedBug.ToSnakeCase(PlantedBugKind.MissingMaterial));
+            Assert.AreEqual("render_hole", PlantedBug.ToSnakeCase(PlantedBugKind.RenderHole));
+            Assert.AreEqual("stretched_texture", PlantedBug.ToSnakeCase(PlantedBugKind.StretchedTexture));
+        }
+
+        [Test]
+        public void Shot_MatchesPythonSchemaFixture()
+        {
+            // Same string as UNITY_SHOT in python/tests/test_schema.py. Change both together.
+            const string expected =
+                "{\"type\":\"shot\",\"t\":2.5,\"bot_id\":\"bot_01\",\"file\":\"shots/bot_01_000003.png\"," +
+                "\"cam_pos\":[1,1.6,-2.5],\"yaw\":90,\"pitch\":15,\"fov\":70,\"grid\":2," +
+                "\"hits\":[null,null,[3.5,0,-2],[4,0,-1.25]],\"near\":[null,[2,1,-3],[3.5,0,-2],[3.75,0,-1.5]],\"labels\":[\"\",\"\",\"render_hole\",\"\"]}";
+            var json = TelemetryJson.Shot(2.5f, "bot_01", "shots/bot_01_000003.png", new Vector3(1f, 1.6f, -2.5f),
+                90f, 15f, 70f, 2, new Vector3?[] { null, null, new Vector3(3.5f, 0f, -2f), new Vector3(4f, 0f, -1.25f) },
+                new Vector3?[] { null, new Vector3(2f, 1f, -3f), new Vector3(3.5f, 0f, -2f), new Vector3(3.75f, 0f, -1.5f) },
+                new[] { "", "", "render_hole", "" });
+            Assert.AreEqual(expected, json);
         }
     }
 }

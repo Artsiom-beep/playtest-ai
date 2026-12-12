@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 from playtest_ai import benchmark, regression
-from playtest_ai.config import runs_dir
+from playtest_ai.analysis import visual
+from playtest_ai.config import data_dir, runs_dir
 from playtest_ai.mcp_server import tools
 from playtest_ai.synthetic import generate_run
+from playtest_ai.vision import model as vision_model
+from playtest_ai.vision.shots import has_shots
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -32,6 +36,7 @@ def main(argv: list[str] | None = None) -> None:
     play.add_argument(
         "--record-demos", action="store_true", help="npc_teacher: save demos to data/demos"
     )
+    _visual_args(play)
 
     bench = sub.add_parser("benchmark", help="Score detectors over many Unity runs")
     bench.add_argument("name", help="Benchmark name; runs are called <name>_s<seed>")
@@ -43,6 +48,14 @@ def main(argv: list[str] | None = None) -> None:
     bench.add_argument(
         "--rescore", metavar="RUN_PREFIX", help="Only re-score existing runs <prefix>_s*"
     )
+    bench.add_argument("--first-seed", type=int, default=1)
+    _visual_args(bench)
+
+    vt = sub.add_parser("visual-train", help="Train the visual bug classifier on screenshots")
+    vt.add_argument(
+        "train_prefix", help="Runs <prefix>_s* made with --screenshots --visual-bugs random"
+    )
+    vt.add_argument("--test-prefix", help="Held-out runs of the normal level: per-cell report")
 
     nb = sub.add_parser("npc-benchmark", help="Companion-NPC metrics over many Unity runs")
     nb.add_argument("name")
@@ -83,6 +96,8 @@ def main(argv: list[str] | None = None) -> None:
             args.time_scale,
             args.run_id,
             record_demos=args.record_demos,
+            screenshots=args.screenshots,
+            visual_bugs=args.visual_bugs,
         )
         print(json.dumps(started, indent=2))
         if not args.no_wait:
@@ -100,11 +115,20 @@ def main(argv: list[str] | None = None) -> None:
             )
             summary = benchmark.rescore(args.name, run_ids)
         else:
-            seeds = list(range(1, args.seeds + 1))
+            seeds = list(range(args.first_seed, args.first_seed + args.seeds))
             summary = benchmark.run_unity(
-                args.name, seeds, args.bots, args.duration, args.time_scale, args.bot_type
+                args.name,
+                seeds,
+                args.bots,
+                args.duration,
+                args.time_scale,
+                args.bot_type,
+                screenshots=args.screenshots,
+                visual_bugs=args.visual_bugs,
             )
         print(json.dumps(summary, indent=2))
+    elif args.cmd == "visual-train":
+        print(json.dumps(_visual_train(args.train_prefix, args.test_prefix), indent=2))
     elif args.cmd == "analyze":
         print(json.dumps(tools.find_bugs(args.run_id), indent=2))
     elif args.cmd == "report":
@@ -128,6 +152,40 @@ def main(argv: list[str] | None = None) -> None:
         print(json.dumps(tools.list_runs(), indent=2))
     elif args.cmd == "unity-status":
         print(json.dumps(tools.unity_status(), indent=2))
+
+
+def _visual_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--screenshots", action="store_true", help="Save bot screenshots (visual bug classifier)"
+    )
+    p.add_argument(
+        "--visual-bugs",
+        default="planted",
+        choices=list(tools.VISUAL_BUG_MODES),
+        help="random: replace the level's visual bugs by random ones (training data)",
+    )
+
+
+def _runs_with_prefix(prefix: str) -> list[Path]:
+    tools._check_run_id(prefix)
+    dirs = sorted(d for d in runs_dir().glob(f"{prefix}_s*") if has_shots(d))
+    if not dirs:
+        raise SystemExit(f"no runs {prefix}_s* with screenshots in {runs_dir()}")
+    return dirs
+
+
+def _visual_train(train_prefix: str, test_prefix: str | None) -> dict:
+    train_dirs = _runs_with_prefix(train_prefix)
+    detector = visual.tune(train_dirs)  # leave-one-run-out on the training runs only
+    model = vision_model.train(train_dirs)
+    model.info["detector"] = detector
+    if test_prefix:
+        model.info["test_report"] = vision_model.cell_report(model, _runs_with_prefix(test_prefix))
+    path = vision_model.save(model)
+    out = data_dir() / "benchmarks" / "visual_classifier.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(model.info, indent=2), encoding="utf-8")
+    return {"model": str(path), "report": str(out), **model.info}
 
 
 if __name__ == "__main__":

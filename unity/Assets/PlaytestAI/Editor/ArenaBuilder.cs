@@ -28,6 +28,10 @@ namespace PlaytestAI.Editor
     ///   invisible_wall (0, 0, -12)   collider without renderer
     ///   physics_spike  (8, 0, -6)    jump pad with a 10x force typo
     ///   perf_hotspot   (-8, 0, -12)  zone with a per-frame, per-bot expensive effect
+    /// and three visual bugs, found in screenshots (the held-out test set of the visual classifier):
+    ///   missing_material  (-14, 0, -6)  crate drawn with the error shader (magenta)
+    ///   render_hole       (-5, 0, -5)   floor you can walk on but is not drawn
+    ///   stretched_texture (6, 0, 6)     floor patch with broken texture mapping
     ///
     /// Menu: PlaytestAI > Build Test Arena. CLI: -executeMethod PlaytestAI.Editor.ArenaBuilder.Build
     /// </summary>
@@ -46,6 +50,10 @@ namespace PlaytestAI.Editor
         public static readonly Vector3 InvisibleWall = new Vector3(0f, 0f, -12f);
         public static readonly Vector3 PhysicsSpike = new Vector3(8f, 0f, -6f);
         public static readonly Vector3 PerfHotspot = new Vector3(-8f, 0f, -12f);
+        public static readonly Vector3 MissingMaterialBug = new Vector3(-14f, 0f, -6f);
+        public static readonly Vector3 RenderHoleBug = new Vector3(-5f, 0f, -5f);
+        public static readonly Vector3 StretchedTextureBug = new Vector3(6f, 0f, 6f);
+        public const string MaterialDir = Root + "/Materials";
 
         [MenuItem("PlaytestAI/Build Test Arena")]
         public static void Build()
@@ -166,6 +174,22 @@ namespace PlaytestAI.Editor
             lagMarker.transform.position = PerfHotspot;
             Plant(lagMarker, "perf_hotspot_1", PlantedBugKind.PerfHotspot, 2.5f);
 
+            // Surfaces: textured, so that a screenshot has something to look wrong against.
+            var mats = Materials.Load();
+            Paint(floor, mats.Floor);
+            Paint(walls, mats.Wall);
+            Paint(platforms, mats.Platform);
+            pad.GetComponent<Renderer>().sharedMaterial = mats.JumpPad;
+
+            // 6-8. Visual bugs: they play fine and look wrong. Fixed positions = held-out test set;
+            //      training runs replace them with random ones (VisualBugFactory.SpawnRandom).
+            Physics.SyncTransforms();
+            VisualBugFactory.MissingMaterial(bugs.transform, "missing_material_1", MissingMaterialBug, 1.5f, mats.Error);
+            VisualBugFactory.SplitTile(bugs.transform, "render_hole_1", FloorTile(floor, RenderHoleBug),
+                new Vector2(RenderHoleBug.x, RenderHoleBug.z), new Vector2(3f, 3f), null);
+            VisualBugFactory.SplitTile(bugs.transform, "stretched_texture_1", FloorTile(floor, StretchedTextureBug),
+                new Vector2(StretchedTextureBug.x, StretchedTextureBug.z), new Vector2(3f, 3f), mats.Stretched);
+
             // Spawn points around the centre.
             var spawns = Child(arena, "SpawnPoints");
             for (var i = 0; i < 4; i++)
@@ -210,10 +234,111 @@ namespace PlaytestAI.Editor
             Object.DestroyImmediate(patch.GetComponent<Collider>());
         }
 
+        static Renderer FloorTile(GameObject floor, Vector3 p)
+        {
+            foreach (var r in floor.GetComponentsInChildren<MeshRenderer>())
+                if (r.name.StartsWith("Tile_") && r.bounds.min.x < p.x && p.x < r.bounds.max.x &&
+                    r.bounds.min.z < p.z && p.z < r.bounds.max.z)
+                    return r;
+            throw new System.InvalidOperationException($"no plain floor tile at {p}");
+        }
+
+        static void Paint(GameObject group, Material m)
+        {
+            foreach (var r in group.GetComponentsInChildren<MeshRenderer>()) r.sharedMaterial = m;
+        }
+
+        /// <summary>
+        /// Level materials. Textures are generated here (small PNGs under Materials/), so the
+        /// level stays code. Delete the folder to regenerate them after changing a pattern.
+        /// </summary>
+        public class Materials
+        {
+            public Material Floor, Wall, Platform, JumpPad, Bot, Error, Stretched;
+
+            public static Materials Load()
+            {
+                Directory.CreateDirectory(MaterialDir);
+                var grid = Shader.Find("PlaytestAI/WorldGrid");
+                var standard = Shader.Find("Standard");
+                var floorTex = Texture("Floor", (x, y) => Checker(x, y, new Color(0.62f, 0.6f, 0.55f), new Color(0.5f, 0.48f, 0.44f)));
+                var wallTex = Texture("Wall", Bricks);
+                var platTex = Texture("Platform", (x, y) => Checker(x, y, new Color(0.42f, 0.52f, 0.62f), new Color(0.34f, 0.43f, 0.53f)));
+                var m = new Materials
+                {
+                    Floor = Mat("Floor", grid, floorTex, Color.white, 0.5f, Vector2.one),
+                    Wall = Mat("Wall", grid, wallTex, Color.white, 0.5f, Vector2.one),
+                    Platform = Mat("Platform", grid, platTex, Color.white, 0.5f, Vector2.one),
+                    JumpPad = Mat("JumpPad", standard, null, new Color(0.95f, 0.8f, 0.2f), 1f, Vector2.one),
+                    Bot = Mat("Bot", standard, null, new Color(0.95f, 0.5f, 0.15f), 1f, Vector2.one),
+                    Error = Mat("MissingMaterial", Shader.Find(VisualBugFactory.ErrorShader), null, Color.white, 1f, Vector2.one),
+                    // Texture mapping squashed 8x along x: the planted stretched_texture bug.
+                    Stretched = Mat("StretchedFloor", grid, floorTex, Color.white, 0.5f, new Vector2(0.12f, 1f)),
+                };
+                AssetDatabase.SaveAssets();
+                return m;
+            }
+
+            // 64 px = 2x2 cells; at 0.5 tiles/m one cell is 1 m. Dark lines at cell edges.
+            static Color Checker(int x, int y, Color a, Color b)
+            {
+                if (x % 32 == 0 || y % 32 == 0) return a * 0.7f;
+                return (x / 32 + y / 32) % 2 == 0 ? a : b;
+            }
+
+            static Color Bricks(int x, int y)
+            {
+                var row = y / 16;
+                var bx = (x + (row % 2) * 16) % 32;
+                if (y % 16 == 0 || bx == 0) return new Color(0.75f, 0.72f, 0.68f); // mortar
+                return row % 3 == 0 ? new Color(0.6f, 0.36f, 0.3f) : new Color(0.55f, 0.33f, 0.28f);
+            }
+
+            static Texture2D Texture(string name, System.Func<int, int, Color> pixel)
+            {
+                var path = $"{MaterialDir}/{name}.png";
+                if (!File.Exists(path))
+                {
+                    var tex = new Texture2D(64, 64, TextureFormat.RGB24, false);
+                    for (var y = 0; y < 64; y++)
+                    for (var x = 0; x < 64; x++)
+                        tex.SetPixel(x, y, pixel(x, y));
+                    File.WriteAllBytes(path, tex.EncodeToPNG());
+                    Object.DestroyImmediate(tex);
+                    AssetDatabase.ImportAsset(path);
+                    var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+                    importer.wrapMode = TextureWrapMode.Repeat;
+                    importer.filterMode = FilterMode.Bilinear;
+                    importer.SaveAndReimport();
+                }
+                return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            }
+
+            static Material Mat(string name, Shader shader, Texture tex, Color color, float scale, Vector2 stretch)
+            {
+                var path = $"{MaterialDir}/{name}.mat";
+                var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (m == null)
+                {
+                    m = new Material(shader);
+                    AssetDatabase.CreateAsset(m, path);
+                }
+                m.shader = shader;
+                // The error shader has no _MainTex/_Color: setting them would log errors.
+                if (tex != null && m.HasProperty("_MainTex")) m.mainTexture = tex;
+                if (m.HasProperty("_Color")) m.color = color;
+                if (m.HasProperty("_Scale")) m.SetFloat("_Scale", scale);
+                if (m.HasProperty("_Stretch")) m.SetVector("_Stretch", new Vector4(stretch.x, stretch.y, 0f, 0f));
+                EditorUtility.SetDirty(m);
+                return m;
+            }
+        }
+
         static GameObject CreateBotBase(string name)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             go.name = name;
+            go.GetComponent<Renderer>().sharedMaterial = Materials.Load().Bot;
             Object.DestroyImmediate(go.GetComponent<Collider>());
             var capsule = go.AddComponent<CapsuleCollider>();
             capsule.height = 2f;

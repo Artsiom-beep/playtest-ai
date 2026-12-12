@@ -29,7 +29,7 @@ namespace PlaytestAI.Tests
                 l => lines = l);
 
             StringAssert.StartsWith("{\"type\":\"meta\"", lines[0]);
-            Assert.AreEqual(5, lines.Count(l => l.StartsWith("{\"type\":\"planted_bug\"")));
+            Assert.AreEqual(8, lines.Count(l => l.StartsWith("{\"type\":\"planted_bug\""))); // 5 + 3 visual
             var frames = lines.Count(l => l.StartsWith("{\"type\":\"frame\""));
             // 10 Hz * duration * bots, with slack for timing.
             Assert.That(frames, Is.GreaterThan(bots * duration * 10f * 0.8f));
@@ -46,6 +46,29 @@ namespace PlaytestAI.Tests
             foreach (var id in new[] { "leader_00", "npc_00", "leader_01", "npc_01" })
                 Assert.That(frames.Any(f => f.Contains($"\"bot_id\":\"{id}\"")), $"no frames for {id}");
             StringAssert.Contains("\"bot_count\":4", lines[0]);
+        }
+
+        [UnityTest, Timeout(120000)]
+        public IEnumerator Screenshots_AreWrittenWithLabels()
+        {
+            yield return Run(new PlaytestRequest
+            {
+                run_id = "playmode_shots", bots = 2, duration_s = 6f, bot_type = "random",
+                screenshots = true, visual_bugs = "random",
+            }, _ => { });
+
+            var dir = Path.Combine(PlaytestPaths.RunsDir, "playmode_shots");
+            var shots = File.ReadAllLines(Path.Combine(dir, "shots.jsonl"));
+            // 2 bots, one shot per second of run time.
+            Assert.That(shots.Length, Is.GreaterThanOrEqualTo(2 * 5));
+            StringAssert.StartsWith("{\"type\":\"shot\"", shots[0]);
+            var png = System.Text.RegularExpressions.Regex.Match(shots[0], "\"file\":\"([^\"]+)\"").Groups[1].Value;
+            Assert.That(new FileInfo(Path.Combine(dir, png)).Length, Is.GreaterThan(1000), "empty screenshot");
+            // Random visual bugs replace the fixed ones: 3 kinds x RandomVisualBugsPerKind.
+            var telemetry = File.ReadAllLines(Path.Combine(dir, "telemetry.jsonl"));
+            Assert.AreEqual(5 + 3 * PlaytestSession.RandomVisualBugsPerKind,
+                telemetry.Count(l => l.StartsWith("{\"type\":\"planted_bug\"")));
+            Assert.IsFalse(telemetry.Any(l => l.Contains("\"bug_id\":\"render_hole_1\"")), "fixed visual bug not removed");
         }
 
         static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines)

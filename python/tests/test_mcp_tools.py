@@ -43,3 +43,19 @@ def test_run_playtest_rejects_bad_bot_args() -> None:
         tools.run_playtest(bot_type="flying")
     with pytest.raises(ValueError, match="record_demos"):
         tools.run_playtest(bot_type="random", record_demos=True)
+
+
+def test_half_written_marker_means_still_recording(data_dir: Path) -> None:
+    # Regression: Python read run_complete.json while Unity was writing it (empty file) and
+    # the benchmark crashed with JSONDecodeError.
+    folder = data_dir / "runs" / "r1"
+    folder.mkdir(parents=True)
+    (folder / tools.COMPLETE_MARKER).write_text("", encoding="utf-8")
+    assert tools.run_status("r1")["state"] == "recording"
+    (folder / tools.COMPLETE_MARKER).write_text('{"run_id":"r1","frames":3}', encoding="utf-8")
+    assert tools.run_status("r1")["state"] == "complete"
+
+
+def test_run_playtest_rejects_unknown_visual_bug_mode() -> None:
+    with pytest.raises(ValueError, match="visual_bugs"):
+        tools.run_playtest(visual_bugs="everywhere")

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from playtest_ai.telemetry.loader import load_run
-from playtest_ai.telemetry.schema import Frame, VisibleBox, parse_line
+from playtest_ai.telemetry.schema import Frame, VisibleBox, parse_line, parse_shot
 
 # Exactly what Unity's TelemetryJson.cs writes (keep in sync with its EditMode test).
 UNITY_FRAME = (
@@ -15,6 +15,29 @@ UNITY_FRAME = (
 
 
 UNITY_VISIBLE_BOX = '{"type":"visible_box","name":"Wall_N","min":[-21,0,20],"max":[21,3,21]}'
+
+
+# Same string as Shot_MatchesPythonSchemaFixture in TelemetryJsonTests.cs.
+UNITY_SHOT = (
+    '{"type":"shot","t":2.5,"bot_id":"bot_01","file":"shots/bot_01_000003.png",'
+    '"cam_pos":[1,1.6,-2.5],"yaw":90,"pitch":15,"fov":70,"grid":2,'
+    '"hits":[null,null,[3.5,0,-2],[4,0,-1.25]],"near":[null,[2,1,-3],[3.5,0,-2],[3.75,0,-1.5]],"labels":["","","render_hole",""]}'
+)
+
+
+def test_parses_unity_shot() -> None:
+    shot = parse_shot(UNITY_SHOT)
+    assert shot.grid == 2
+    assert shot.hits[0] is None
+    assert shot.hits[2] == (3.5, 0.0, -2.0)
+    assert shot.labels[2] == "render_hole"
+    # A cell whose centre ray sees sky can still contain geometry (nearest sub-ray hit).
+    assert shot.near[1] == (2.0, 1.0, -3.0)
+
+
+def test_shot_cells_must_match_grid() -> None:
+    with pytest.raises(ValueError, match="grid"):
+        parse_shot(UNITY_SHOT.replace('"grid":2', '"grid":3'))
 
 
 def test_parses_unity_visible_box() -> None:

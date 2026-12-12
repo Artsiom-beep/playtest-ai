@@ -99,6 +99,8 @@ def run_unity(
     duration_s: float = 120.0,
     time_scale: float = 5.0,
     bot_type: str = "random",
+    screenshots: bool = False,
+    visual_bugs: str = "planted",
 ) -> dict[str, Any]:
     """Run one Unity playtest per seed through the Editor bridge, then score them all."""
     config = {
@@ -107,18 +109,31 @@ def run_unity(
         "time_scale": time_scale,
         "bot_type": bot_type,
         "seeds": seeds,
+        "screenshots": screenshots,
+        "visual_bugs": visual_bugs,
     }
     run_ids = []
     for seed in seeds:
         run_id = f"{name}_s{seed}"
         _wait_until_idle(timeout_s=300)
         print(f"[benchmark] {run_id}: starting", flush=True)
-        tools.run_playtest(bots, duration_s, bot_type, seed, time_scale, run_id)
+        tools.run_playtest(
+            bots,
+            duration_s,
+            bot_type,
+            seed,
+            time_scale,
+            run_id,
+            screenshots=screenshots,
+            visual_bugs=visual_bugs,
+        )
         status = tools.wait_for_run(run_id, timeout_s=duration_s / time_scale * 4 + 120)
         if status["state"] != "complete":
             raise RuntimeError(f"run {run_id} did not complete: {status}")
         _wait_until_idle()
         run_ids.append(run_id)
+    if visual_bugs == "random":  # training data for the visual classifier, not a benchmark
+        return {"runs": run_ids}
     results = [tools.find_bugs(r) for r in run_ids]
     summary = summarize(results)
     save(name, summary, config, run_ids)

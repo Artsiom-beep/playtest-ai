@@ -5,8 +5,9 @@ Server side: unity/Assets/PlaytestAI/Editor/Bridge/PlaytestBridgeServer.cs.
 The bridge listens on 127.0.0.1 only. Endpoints:
     GET  /status    -> {"ready": bool, "playing": bool, "scene": str, "run_id": str | null}
     POST /playtest  -> body {"run_id", "bots", "duration_s", "bot_type", "seed", "time_scale",
-                        "record_demos"}; starts Play Mode. 503 = Editor still importing or
-                        compiling (normal right after it starts): retried for `busy_retry_s`.
+                        "record_demos", "screenshots", "visual_bugs"}; starts Play Mode.
+                        503 = Editor still importing or compiling (normal right after it
+                        starts): retried for `busy_retry_s`.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ class UnityClient:
         seed: int = 0,
         time_scale: float = 1.0,
         record_demos: bool = False,
+        screenshots: bool = False,
+        visual_bugs: str = "planted",
     ) -> dict[str, Any]:
         body = {
             "run_id": run_id,
@@ -55,6 +58,8 @@ class UnityClient:
             "seed": seed,
             "time_scale": time_scale,
             "record_demos": record_demos,
+            "screenshots": screenshots,
+            "visual_bugs": visual_bugs,
         }
         deadline = time.monotonic() + self.busy_retry_s
         while True:

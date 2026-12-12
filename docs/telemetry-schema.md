@@ -8,7 +8,7 @@ When a run ends, Unity also writes `run_complete.json` (`run_id`, `frames`, `dur
 | `type` | When | Fields |
 |---|---|---|
 | `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y` |
-| `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`), `center` [x,y,z], `radius` |
+| `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`, `perf_hotspot`; visual: `missing_material`, `render_hole`, `stretched_texture`), `center` [x,y,z], `radius` |
 | `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots |
 | `frame` | every tick, per bot | `t` (game seconds since start), `bot_id`, `pos` [x,y,z] (capsule centre), `vel` [x,y,z], `grounded`, `input` [move_x, move_z, jump], `fps` (real, unscaled) |
 | `event` | on occurrence | `t`, `bot_id`, `name` (`jump`, `launched`, `fell_out_of_world`, `gave_up`, `respawn`, …) |
@@ -35,6 +35,27 @@ Notes:
 - Bots respawn at y < -30, below `kill_y` (-10), so a fall is always visible in the samples.
 - Numbers use `.` as the decimal separator regardless of OS locale.
 
+## Screenshots (optional): `shots.jsonl` + `shots/*.png`
+
+Written when a run is started with `screenshots: true` (Unity: `ShotCapture.cs`). Every second
+of run time, each of up to 8 bots renders a 128 × 128 first-person PNG (eye height, facing where
+it moves, 15° down, 70° FOV). One line per shot, `"type":"shot"`:
+
+| Field | Meaning |
+|---|---|
+| `t`, `bot_id` | as in `frame` |
+| `file` | PNG path relative to the run folder |
+| `cam_pos`, `yaw`, `pitch`, `fov` | camera pose (degrees) |
+| `grid` | the image is split into `grid` × `grid` cells (8 → 16 × 16 px), row-major, row 0 at the top |
+| `hits` | per cell: world point where the ray through the cell centre hits geometry, `null` = sky (what a depth buffer gives a game) |
+| `near` | per cell: nearest hit over 4 × 4 rays in the cell (min-pooled depth), `null` = all sky. A small crate in front of a wall is here even when the centre ray passes it; findings are placed at these points |
+| `labels` | per cell: planted visual bug covering ≥ 1/4 of the cell's 16 rays, `""` = none. Ground truth: training and evaluation only |
+
+```json
+{"type":"shot","t":2.5,"bot_id":"bot_01","file":"shots/bot_01_000003.png","cam_pos":[1,1.6,-2.5],"yaw":90,"pitch":15,"fov":70,"grid":2,"hits":[null,null,[3.5,0,-2],[4,0,-1.25]],"near":[null,[2,1,-3],[3.5,0,-2],[3.75,0,-1.5]],"labels":["","","render_hole",""]}
+```
+
 ## Changelog
+- **v2, additive**: visual planted bug kinds; `shots.jsonl` (old runs stay valid).
 - **v2**: `visible_box` records; planted kind `stuck_corner` → `stuck_trap`; `run_complete.json`.
 - **v1**: initial.

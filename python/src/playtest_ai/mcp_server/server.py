@@ -23,7 +23,9 @@ def list_runs() -> dict[str, Any]:
 
 @mcp.tool()
 def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
-    """Detect bugs in a run: stuck spots, falls through the world, physics anomalies.
+    """Detect bugs in a run: stuck spots, falls through the world, physics anomalies, frame-time
+    hotspots, out-of-bounds escapes and, for runs with screenshots, visual bugs (missing
+    material, holes in rendering, stretched textures) located from the screenshots.
 
     If the level has planted (known) bugs, also returns recall/precision against them.
     """
@@ -61,6 +63,7 @@ def run_playtest(
     time_scale: float = 1.0,
     run_id: str | None = None,
     record_demos: bool = False,
+    screenshots: bool = False,
 ) -> dict[str, Any]:
     """Start a playtest in the open Unity Editor (Play Mode) with N bots for duration_s seconds.
 
@@ -71,9 +74,13 @@ def run_playtest(
     seed: 0 = random; fix it to reproduce a run. time_scale: speed-up (1-10).
     run_id: optional name (letters, digits, _ - .); generated when empty.
     record_demos: npc_teacher only, save imitation-learning demos to data/demos.
+    screenshots: also save first-person screenshots, so find_bugs can look for visual bugs
+        (missing materials, holes in rendering, stretched textures).
     Returns the run_id; then call wait_for_run(run_id) and find_bugs(run_id).
     """
-    return tools.run_playtest(bots, duration_s, bot_type, seed, time_scale, run_id, record_demos)
+    return tools.run_playtest(
+        bots, duration_s, bot_type, seed, time_scale, run_id, record_demos, screenshots
+    )
 
 
 @mcp.tool()

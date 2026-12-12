@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using PlaytestAI.Bots;
+using PlaytestAI.BugInjection;
 using PlaytestAI.Movement;
 using PlaytestAI.Npc;
 using PlaytestAI.Telemetry;
@@ -41,6 +42,13 @@ namespace PlaytestAI.Session
         public bool training;
         /// <summary>NPC runs: save the NPCs' demonstrations to data/demos (for BC/GAIL).</summary>
         public bool record_demos;
+        /// <summary>Save first-person screenshots of up to 8 bots (shots.jsonl + shots/*.png).</summary>
+        public bool screenshots;
+        /// <summary>
+        /// "planted": the level's fixed visual bugs (the held-out test set). "random": those are
+        /// removed and random ones planted instead (training data for the visual classifier).
+        /// </summary>
+        public string visual_bugs = "planted";
     }
 
     /// <summary>
@@ -63,6 +71,8 @@ namespace PlaytestAI.Session
         public int trainingEpisodeSteps = 4000;
         /// <summary>Share of teacher decisions replaced by a random move while recording demos (DART).</summary>
         public const float DemoTeacherNoise = 0.3f;
+        /// <summary>visual_bugs = "random": bugs of each visual kind planted per run.</summary>
+        public const int RandomVisualBugsPerKind = 3;
 
         public static PlaytestSession Current { get; private set; }
 
@@ -89,10 +99,20 @@ namespace PlaytestAI.Session
             }
 
             UnityEngine.Random.InitState(Request.seed);
+            // Before the recorder starts: it lists planted bugs and visible renderers.
+            if (Request.visual_bugs == "random")
+                VisualBugFactory.SpawnRandom(new System.Random(Request.seed), RandomVisualBugsPerKind, transform);
+            ShotCapture shots = null;
             if (!Request.training)
             {
                 Time.timeScale = Request.time_scale;
                 recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, killY);
+                if (Request.screenshots)
+                {
+                    shots = GetComponent<ShotCapture>();
+                    if (shots == null) shots = gameObject.AddComponent<ShotCapture>();
+                    shots.Begin(Path.Combine(PlaytestPaths.RunsDir, Request.run_id));
+                }
             }
 
             for (var i = 0; i < Request.bots; i++)
@@ -110,7 +130,8 @@ namespace PlaytestAI.Session
             if (Request.training) yield break; // runs until mlagents-learn closes the player
 
             yield return new WaitForSeconds(Request.duration_s);
-            recorder.End();
+            if (shots != null) shots.End();
+            recorder.End(); // last: writes run_complete.json, which Python waits for
             Time.timeScale = 1f;
             IsFinished = true;
             if (stopWhenDone && !SuppressStop) Stop();
@@ -144,6 +165,8 @@ namespace PlaytestAI.Session
             if (walker != null) walker.seed = Request.seed * 1000 + i + 1;
             if (Request.training && bot.TryGetComponent<Agent>(out var agent)) agent.MaxStep = trainingEpisodeSteps;
             TelemetryRecorder.Instance?.Register(motor);
+            var shots = GetComponent<ShotCapture>();
+            if (shots != null && shots.IsRecording) shots.Register(motor);
             return bot;
         }
 

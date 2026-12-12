@@ -9,6 +9,10 @@ namespace PlaytestAI.BugInjection
         InvisibleWall,
         PhysicsSpike,
         PerfHotspot,
+        // Visual bugs: found in screenshots, not in movement telemetry (see VisualBug).
+        MissingMaterial,
+        RenderHole,
+        StretchedTexture,
     }
 
     /// <summary>
@@ -33,6 +37,9 @@ namespace PlaytestAI.BugInjection
                 case PlantedBugKind.InvisibleWall: return "invisible_wall";
                 case PlantedBugKind.PhysicsSpike: return "physics_spike";
                 case PlantedBugKind.PerfHotspot: return "perf_hotspot";
+                case PlantedBugKind.MissingMaterial: return "missing_material";
+                case PlantedBugKind.RenderHole: return "render_hole";
+                case PlantedBugKind.StretchedTexture: return "stretched_texture";
                 default: throw new System.ArgumentOutOfRangeException(nameof(k), k, null);
             }
         }

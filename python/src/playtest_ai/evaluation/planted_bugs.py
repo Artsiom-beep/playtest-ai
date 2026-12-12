@@ -20,6 +20,10 @@ EXPECTED_KIND: dict[PlantedBugKind, FindingKind] = {
     "collider_hole": "fall_through",
     "physics_spike": "physics_anomaly",
     "perf_hotspot": "perf_drop",
+    # Visual bugs, found by the screenshot classifier (analysis/visual.py).
+    "missing_material": "missing_material",
+    "render_hole": "render_hole",
+    "stretched_texture": "stretched_texture",
 }
 
 

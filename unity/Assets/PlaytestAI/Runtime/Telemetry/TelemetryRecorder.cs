@@ -83,9 +83,14 @@ namespace PlaytestAI.Telemetry
             _writer.Dispose();
             _writer = null;
             // Marker that the run is complete: the Python side waits for this file.
+            // Written to a temp file and renamed: Python polls for the marker and once read it
+            // half-written (empty), which crashed a benchmark.
             var marker = Path.Combine(PlaytestPaths.RunsDir, RunId, "run_complete.json");
-            File.WriteAllText(marker, "{\"run_id\":\"" + RunId + "\",\"frames\":" + _frames +
-                                      ",\"duration_s\":" + TelemetryJson.Num(RunTime) + "}");
+            var tmp = marker + ".tmp";
+            File.WriteAllText(tmp, "{\"run_id\":\"" + RunId + "\",\"frames\":" + _frames +
+                                   ",\"duration_s\":" + TelemetryJson.Num(RunTime) + "}");
+            if (File.Exists(marker)) File.Delete(marker);
+            File.Move(tmp, marker);
             Debug.Log($"[PlaytestAI] Run '{RunId}' finished: {_frames} frames.");
         }
 

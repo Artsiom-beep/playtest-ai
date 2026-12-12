@@ -20,6 +20,9 @@ MARKERS = {
     "physics_anomaly": "*",
     "perf_drop": "s",
     "out_of_bounds": "^",
+    "missing_material": "P",
+    "render_hole": "o",
+    "stretched_texture": "h",
 }
 
 
@@ -46,7 +49,10 @@ def render_heatmap(
     if findings:
         handles, labels = ax.get_legend_handles_labels()
         uniq = dict(zip(labels, handles, strict=True))
-        ax.legend(uniq.values(), uniq.keys(), loc="upper right")
+        # Below the map: inside it, the legend hid findings in the upper right.
+        ax.legend(
+            uniq.values(), uniq.keys(), loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3
+        )
     ax.set_xlabel("x")
     ax.set_ylabel("z")
     ax.set_title(title or "Bot position density")
