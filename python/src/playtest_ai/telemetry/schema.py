@@ -39,6 +39,9 @@ class Meta(BaseModel):
     tick_hz: float = Field(gt=0)
     bot_count: int = Field(ge=0)
     kill_y: float = -10.0
+    # Playable area (min x, min z, max x, max z): the scene's PlayArea, or its geometry bounds.
+    # None in runs written before it existed (all on the 40 x 40 m test arena).
+    play_area: tuple[float, float, float, float] | None = None
 
 
 VisualBugKind = Literal["missing_material", "render_hole", "stretched_texture"]

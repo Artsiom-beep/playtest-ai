@@ -44,10 +44,24 @@ namespace PlaytestAI.Tests
         [Test]
         public void Meta_HasSchemaVersionAndUnitySource()
         {
-            var json = TelemetryJson.Meta("r1", "TestArena", "0.1", "2026-01-01T00:00:00Z", 10f, 4, -10f);
+            var json = TelemetryJson.Meta("r1", "TestArena", "0.1", "2026-01-01T00:00:00Z", 10f, 4, -10f,
+                new Vector2(-20f, -20f), new Vector2(20f, 20f));
             StringAssert.Contains("\"schema_version\":2", json);
             StringAssert.Contains("\"source\":\"unity\"", json);
             StringAssert.Contains("\"kill_y\":-10", json);
+        }
+
+        [Test]
+        public void Meta_MatchesPythonSchemaFixture()
+        {
+            // Same string as UNITY_META in python/tests/test_schema.py. Change both together.
+            const string expected =
+                "{\"type\":\"meta\",\"schema_version\":2,\"run_id\":\"court_s1\",\"scene\":\"Courtyard\",\"build\":\"0.1\"," +
+                "\"source\":\"unity\",\"started_at\":\"2026-12-14T10:00:00Z\",\"tick_hz\":10,\"bot_count\":16," +
+                "\"kill_y\":-11.5,\"play_area\":[-24.5,-12,8,28.25]}";
+            var json = TelemetryJson.Meta("court_s1", "Courtyard", "0.1", "2026-12-14T10:00:00Z", 10f, 16, -11.5f,
+                new Vector2(-24.5f, -12f), new Vector2(8f, 28.25f));
+            Assert.AreEqual(expected, json);
         }
 
         [Test]

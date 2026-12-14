@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Threading;
@@ -16,8 +17,12 @@ namespace PlaytestAI.Editor.Bridge
     /// Binds 127.0.0.1 only. Requests are handled on a background thread; anything touching
     /// Unity APIs is queued to the main thread via EditorApplication.update.
     ///
-    ///   GET  /status    {"ready":bool,"playing":bool,"scene":str,"run_id":str|null}
-    ///   POST /playtest  PlaytestRequest JSON (see PlaytestSession.cs); 503 while not ready
+    ///   GET  /status    {"ready":bool,"playing":bool,"scene":str,"run_id":str|null,"scenes":[str]}
+    ///   POST /playtest  PlaytestRequest JSON (see PlaytestSession.cs); 503 while not ready,
+    ///                   400 for a scene that is not in the project ("scenes" lists them)
+    ///
+    /// Any scene of the project can be played: "scene" is a scene name or an Assets/ path and is
+    /// only ever resolved through the AssetDatabase, never as a file system path.
     ///
     /// A freshly started Editor imports and recompiles, which reloads the domain and wipes every
     /// static field. So an accepted request is written to the pending-request file at once (not
@@ -38,6 +43,12 @@ namespace PlaytestAI.Editor.Bridge
         static string _pendingFile; // cached on the main thread: Application.dataPath is main-thread only
         static readonly object PendingLock = new object();
         static double _loadedAt;
+        static volatile string[] _scenes = new string[0]; // project scene paths, refreshed in Pump
+        // Run ids for the 409 reply, from the listener thread: the request just accepted (lost on
+        // a domain reload, which resets statics), else the pending file, else the running session.
+        static volatile string _acceptedRunId = "";
+        static volatile string _runningRunId = "";
+        static double _scenesAt = -100.0;
         const double SettleSeconds = 2.0; // Editor must be idle this long after a (re)load
 
         static PlaytestBridgeServer()
@@ -103,13 +114,22 @@ namespace PlaytestAI.Editor.Bridge
             _playing = EditorApplication.isPlayingOrWillChangePlaymode;
             _ready = _listener != null && !busy && EditorApplication.timeSinceStartup - _loadedAt > SettleSeconds;
 
+            if (EditorApplication.timeSinceStartup - _scenesAt > 5.0 && !busy)
+            {
+                _scenes = AssetDatabase.FindAssets("t:Scene", new[] { "Assets" })
+                    .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+                _scenesAt = EditorApplication.timeSinceStartup;
+            }
+
             var session = PlaytestSession.Current;
-            var runId = EditorApplication.isPlaying && session != null && session.Request != null
-                ? "\"" + session.Request.run_id + "\""
-                : "null";
+            _runningRunId = EditorApplication.isPlaying && session != null && session.Request != null
+                ? session.Request.run_id
+                : "";
+            var runId = _runningRunId != "" ? "\"" + Escape(_runningRunId) + "\"" : "null";
             _statusJson = "{\"ready\":" + (_ready ? "true" : "false") +
                           ",\"playing\":" + (_playing ? "true" : "false") +
-                          ",\"scene\":\"" + EditorSceneManager.GetActiveScene().name + "\",\"run_id\":" + runId + "}";
+                          ",\"scene\":\"" + Escape(EditorSceneManager.GetActiveScene().name) + "\",\"run_id\":" + runId +
+                          ",\"scenes\":[" + string.Join(",", _scenes.Select(p => "\"" + Escape(p) + "\"")) + "]}";
 
             // Start a run accepted over HTTP (possibly before a domain reload). Only when this
             // Editor is a bridge: PlayMode tests use the same file and load the scene themselves.
@@ -148,11 +168,18 @@ namespace PlaytestAI.Editor.Bridge
                     return;
                 }
                 req.training = false; // training runs in the standalone player, never via the bridge
+                if (ResolveScene(req.scene, _scenes) == null)
+                {
+                    Reply(ctx, 400, "{\"error\":\"unknown scene '" + Escape(req.scene) + "'; see \\\"scenes\\\" in /status\"}");
+                    return;
+                }
                 lock (PendingLock)
                 {
                     if (_playing || File.Exists(_pendingFile))
                     {
-                        Reply(ctx, 409, "{\"error\":\"a playtest is already running\"}");
+                        // run_id of the accepted run: a client whose 202 was lost (domain reload)
+                        // sends again and recognises its own run here.
+                        Reply(ctx, 409, "{\"error\":\"a playtest is already running\",\"run_id\":\"" + Escape(BusyRunId()) + "\"}");
                         return;
                     }
                     if (!_ready)
@@ -160,10 +187,17 @@ namespace PlaytestAI.Editor.Bridge
                         Reply(ctx, 503, "{\"error\":\"editor is busy (importing, compiling or starting); retry\"}");
                         return;
                     }
+                    // Reply BEFORE the main thread can see the request: it enters Play Mode, which
+                    // reloads the domain and closes this listener. With the request file written
+                    // first, a scene switch made that race visible (client got "connection
+                    // aborted" for an accepted run). Write aside, reply, then publish by rename.
                     Directory.CreateDirectory(Path.GetDirectoryName(_pendingFile));
-                    File.WriteAllText(_pendingFile, JsonUtility.ToJson(req));
+                    var staged = _pendingFile + ".new";
+                    File.WriteAllText(staged, JsonUtility.ToJson(req));
+                    _acceptedRunId = req.run_id;
+                    Reply(ctx, 202, "{\"accepted\":true,\"run_id\":\"" + Escape(req.run_id) + "\"}");
+                    File.Move(staged, _pendingFile);
                 }
-                Reply(ctx, 202, "{\"accepted\":true,\"run_id\":\"" + Escape(req.run_id) + "\"}");
                 return;
             }
             Reply(ctx, 404, "{\"error\":\"not found\"}");
@@ -177,14 +211,43 @@ namespace PlaytestAI.Editor.Bridge
                 File.Delete(_pendingFile); // user cancelled: drop the request
                 return;
             }
-            if (EditorSceneManager.GetActiveScene().path != ArenaBuilder.ScenePath)
+            var req = JsonUtility.FromJson<PlaytestRequest>(File.ReadAllText(_pendingFile));
+            var path = ResolveScene(req.scene, _scenes);
+            if (path == null)
             {
-                if (!File.Exists(ArenaBuilder.ScenePath)) ArenaBuilder.Build();
-                EditorSceneManager.OpenScene(ArenaBuilder.ScenePath);
+                Debug.LogError($"[PlaytestAI] Unknown scene '{req.scene}': request dropped.");
+                File.Delete(_pendingFile);
+                return;
             }
+            if (path == ArenaBuilder.ScenePath && !File.Exists(path)) ArenaBuilder.Build();
+            if (EditorSceneManager.GetActiveScene().path != path) EditorSceneManager.OpenScene(path);
             _ready = false;
             _playing = true;
             EditorApplication.isPlaying = true;
+        }
+
+        static string BusyRunId()
+        {
+            if (_acceptedRunId != "") return _acceptedRunId;
+            try
+            {
+                if (File.Exists(_pendingFile))
+                    return JsonUtility.FromJson<PlaytestRequest>(File.ReadAllText(_pendingFile)).run_id ?? "";
+            }
+            catch (IOException) { } // being deleted by the main thread right now
+            return _runningRunId;
+        }
+
+        /// <summary>
+        /// "" = the test arena; otherwise an exact Assets/ path from <paramref name="scenes"/>, or a
+        /// scene name that matches exactly one of them. Null if unknown or ambiguous.
+        /// </summary>
+        public static string ResolveScene(string scene, string[] scenes)
+        {
+            if (string.IsNullOrEmpty(scene)) return ArenaBuilder.ScenePath;
+            if (scenes.Contains(scene)) return scene;
+            var byName = scenes.Where(p => Path.GetFileNameWithoutExtension(p) == scene).ToArray();
+            return byName.Length == 1 ? byName[0] : null;
         }
 
         static void Reply(HttpListenerContext ctx, int status, string json)

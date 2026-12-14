@@ -5,7 +5,8 @@
 1. **Level.** `ArenaBuilder.cs` generates `TestArena.unity` from code: floor tiles, walls, platforms,
    and four planted bugs with `PlantedBug` markers (ground truth).
 2. **Run.** `PlaytestSession` reads a request (from the Editor bridge, a CLI argument, or inspector
-   defaults), spawns N bots, and starts `TelemetryRecorder`.
+   defaults), spawns N bots, and starts `TelemetryRecorder`. In a scene without a session,
+   `PlaytestBootstrap` creates one (see "Any scene" below).
 3. **Bots.** Every controller (random walker, ML explorer, NPC, player) drives the same `BotMotor`,
    so telemetry from all of them is comparable.
 4. **Telemetry.** `TelemetryRecorder` samples every bot at 10 Hz into
@@ -35,7 +36,29 @@ Unity writes data/runs/<run_id>/telemetry.jsonl  <--reads--  find_bugs(run_id)
 ```
 
 The request goes through a file because entering Play Mode reloads the script domain, which
-clears static state.
+clears static state. The same reload closes the bridge's sockets, so the 202 of an accepted run
+can be lost; the client then sends the request again, and a 409 that names its own `run_id`
+means it was accepted (`UnityClient.start_playtest`).
+
+HTTP API: `GET /status` → `{"ready", "playing", "scene", "run_id", "scenes": [...]}`;
+`POST /playtest` with a `PlaytestRequest` → 202, 409 (a run is in progress; body has its
+`run_id`), 503 (Editor busy), 400 (bad request or a scene not in `scenes`).
+
+## Any scene
+
+`scene` in the request is a scene name or an `Assets/` path, checked against the project's
+scenes (`AssetDatabase`, never a file path). A scene that knows nothing about PlaytestAI works:
+
+| Piece | Arena | Any other scene |
+|---|---|---|
+| Session | in the scene | `PlaytestBootstrap` adds one on scene load when a request is pending (bot prefabs from `Resources/PlaytestPrefabs`) |
+| Play area, `kill_y` | `PlayArea` component (±20 m, −10) | bounds of the scene's colliders; `kill_y` 10 m under the lowest one |
+| Spawns | spawn points | `SpawnFinder`: 2 m grid of down-rays, flat ground where a capsule fits, largest connected region, away from bugs |
+| Walk targets | random points in the play area | walkable spots from `SpawnFinder` (bugs not excluded: bots must not know where bugs are) |
+| Ground truth | planted bugs | `inject_bugs: n` plants n random bugs of each gameplay kind (`BugInjector`, mutation testing) |
+
+`CourtyardBuilder` builds a second level in that role: an L-shaped courtyard with a terrace,
+steps, a colonnade and other textures and light, with no session, spawn points or bugs.
 
 ## Headless playtest server
 
@@ -47,8 +70,11 @@ and it serves the same HTTP API. Benchmarks and CI use this:
 cd python; uv run playtest-ai benchmark p1_random --seeds 5 --bots 16 --duration 120 --time-scale 5
 ```
 
-Each run is seeded (`seed`), so a run can be reproduced exactly, and `time_scale` speeds up
-game time (physics keeps its fixed timestep). A run is complete when `run_complete.json`
+Each run is seeded (`seed`: spawns, bot decisions, injected bug positions), and `time_scale`
+speeds up game time (physics keeps its fixed timestep). A seed is not a replay: at time scale 5
+the number of physics steps per frame varies, so the same seed plays out differently (arena,
+seed 1: 3 bots fell into the stuck trap in one run, none in another).
+Compare benchmarks over 5 seeds, not single runs. A run is complete when `run_complete.json`
 appears next to the telemetry.
 
 A player build also accepts `-playtestRequest <file.json> -playtestDataDir <dir>`

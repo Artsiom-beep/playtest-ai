@@ -71,7 +71,27 @@ namespace PlaytestAI.Tests
             Assert.IsFalse(telemetry.Any(l => l.Contains("\"bug_id\":\"render_hole_1\"")), "fixed visual bug not removed");
         }
 
-        static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines)
+        [UnityTest, Timeout(120000)]
+        public IEnumerator ForeignScene_PlaysWithInjectedBugs()
+        {
+            // Courtyard has no session, spawn points, play area or planted bugs (CourtyardBuilder).
+            string[] lines = null;
+            yield return Run(new PlaytestRequest
+            {
+                run_id = "playmode_courtyard", bots = 8, duration_s = 20f, bot_type = "random", inject_bugs = 1,
+            }, l => lines = l, "Courtyard");
+
+            StringAssert.Contains("\"scene\":\"Courtyard\"", lines[0]);
+            StringAssert.Contains("\"play_area\":[-25,-13,9,29]", lines[0]); // outer faces of its walls
+            StringAssert.Contains("\"kill_y\":-11", lines[0]);
+            Assert.AreEqual(4, lines.Count(l => l.StartsWith("{\"type\":\"planted_bug\"")), "one bug of each injectable kind");
+            var frames = lines.Where(l => l.StartsWith("{\"type\":\"frame\"")).ToArray();
+            Assert.That(frames.Length, Is.GreaterThan(8 * 20f * 10f * 0.8f));
+            for (var i = 0; i < 8; i++)
+                Assert.That(frames.Any(f => f.Contains($"\"bot_id\":\"bot_{i:00}\"")), $"bot_{i:00} has no frames");
+        }
+
+        static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines, string scene = "TestArena")
         {
 #if UNITY_EDITOR
             req.time_scale = TimeScale;
@@ -85,7 +105,7 @@ namespace PlaytestAI.Tests
             PlaytestSession.SuppressStop = true;
             try
             {
-                SceneManager.LoadScene("TestArena");
+                SceneManager.LoadScene(scene);
                 yield return null;
                 var deadline = Time.realtimeSinceStartup + req.duration_s / TimeScale + 30f;
                 while ((PlaytestSession.Current == null || !PlaytestSession.Current.IsFinished)

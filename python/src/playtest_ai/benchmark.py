@@ -101,6 +101,8 @@ def run_unity(
     bot_type: str = "random",
     screenshots: bool = False,
     visual_bugs: str = "planted",
+    scene: str = "",
+    inject_bugs: int = 0,
 ) -> dict[str, Any]:
     """Run one Unity playtest per seed through the Editor bridge, then score them all."""
     config = {
@@ -111,6 +113,8 @@ def run_unity(
         "seeds": seeds,
         "screenshots": screenshots,
         "visual_bugs": visual_bugs,
+        "scene": scene,
+        "inject_bugs": inject_bugs,
     }
     run_ids = []
     for seed in seeds:
@@ -126,14 +130,21 @@ def run_unity(
             run_id,
             screenshots=screenshots,
             visual_bugs=visual_bugs,
+            scene=scene,
+            inject_bugs=inject_bugs,
         )
         status = tools.wait_for_run(run_id, timeout_s=duration_s / time_scale * 4 + 120)
         if status["state"] != "complete":
             raise RuntimeError(f"run {run_id} did not complete: {status}")
         _wait_until_idle()
         run_ids.append(run_id)
-    if visual_bugs == "random":  # training data for the visual classifier, not a benchmark
-        return {"runs": run_ids}
+    if visual_bugs == "random" and not inject_bugs:
+        return {"runs": run_ids}  # training data for the visual classifier, not a benchmark
+    return score(name, config, run_ids)
+
+
+def score(name: str, config: dict[str, Any], run_ids: list[str]) -> dict[str, Any]:
+    """Analyse runs already on disk and save the benchmark (also for runs of other scenes)."""
     results = [tools.find_bugs(r) for r in run_ids]
     summary = summarize(results)
     save(name, summary, config, run_ids)

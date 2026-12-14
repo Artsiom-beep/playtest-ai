@@ -68,6 +68,7 @@ namespace PlaytestAI.Editor
             var random = SavePrefab(CreateRandomBot(), "RandomWalkerBot");
             var explorer = SavePrefab(CreateExplorerBot(), "ExplorerBot");
             var npc = SavePrefab(CreateNpc(), "NpcCompanion");
+            SavePrefabsAsset(random, explorer, npc);
 
             var sessionGo = new GameObject("PlaytestSession");
             var recorder = sessionGo.AddComponent<TelemetryRecorder>();
@@ -95,6 +96,12 @@ namespace PlaytestAI.Editor
         public static GameObject BuildLevel()
         {
             var arena = new GameObject("Arena");
+            // Explicit play area: the inner faces of the outer walls and the original kill height,
+            // so arena results stay comparable with every run before PlayArea existed.
+            var area = arena.AddComponent<PlayArea>();
+            area.min = new Vector2(-Half, -Half);
+            area.max = new Vector2(Half, Half);
+            area.killY = -10f;
 
             // Floor: 4x4 tiles of 10 m, top surface at y = 0. The tile containing the hole is split.
             var floor = Child(arena, "Floor");
@@ -294,7 +301,7 @@ namespace PlaytestAI.Editor
                 return row % 3 == 0 ? new Color(0.6f, 0.36f, 0.3f) : new Color(0.55f, 0.33f, 0.28f);
             }
 
-            static Texture2D Texture(string name, System.Func<int, int, Color> pixel)
+            internal static Texture2D Texture(string name, System.Func<int, int, Color> pixel)
             {
                 var path = $"{MaterialDir}/{name}.png";
                 if (!File.Exists(path))
@@ -314,7 +321,7 @@ namespace PlaytestAI.Editor
                 return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             }
 
-            static Material Mat(string name, Shader shader, Texture tex, Color color, float scale, Vector2 stretch)
+            internal static Material Mat(string name, Shader shader, Texture tex, Color color, float scale, Vector2 stretch)
             {
                 var path = $"{MaterialDir}/{name}.mat";
                 var m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -401,6 +408,26 @@ namespace PlaytestAI.Editor
             return go;
         }
 
+        public const string ResourcesDir = Root + "/Resources";
+
+        /// <summary>Bot prefabs for sessions created in other scenes (PlaytestBootstrap).</summary>
+        static void SavePrefabsAsset(GameObject random, GameObject explorer, GameObject npc)
+        {
+            Directory.CreateDirectory(ResourcesDir);
+            var path = $"{ResourcesDir}/{PlaytestPrefabs.ResourceName}.asset";
+            var asset = AssetDatabase.LoadAssetAtPath<PlaytestPrefabs>(path);
+            if (asset == null)
+            {
+                asset = ScriptableObject.CreateInstance<PlaytestPrefabs>();
+                AssetDatabase.CreateAsset(asset, path);
+            }
+            asset.randomBot = random;
+            asset.explorerBot = explorer;
+            asset.npc = npc;
+            EditorUtility.SetDirty(asset);
+            AssetDatabase.SaveAssets();
+        }
+
         static GameObject SavePrefab(GameObject go, string name)
         {
             var path = $"{PrefabDir}/{name}.prefab";
@@ -417,14 +444,14 @@ namespace PlaytestAI.Editor
             bug.radius = radius;
         }
 
-        static GameObject Child(GameObject parent, string name)
+        internal static GameObject Child(GameObject parent, string name)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent.transform, false);
             return go;
         }
 
-        static GameObject Box(GameObject parent, string name, Vector3 position, Vector3 size)
+        internal static GameObject Box(GameObject parent, string name, Vector3 position, Vector3 size)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
@@ -435,11 +462,13 @@ namespace PlaytestAI.Editor
             return go;
         }
 
-        static void AddToBuildSettings(string path)
+        /// <summary>The arena goes first (the training player opens scene 0); others are appended.</summary>
+        internal static void AddToBuildSettings(string path, bool first = true)
         {
             var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
             if (scenes.Exists(s => s.path == path)) return;
-            scenes.Insert(0, new EditorBuildSettingsScene(path, true));
+            if (first) scenes.Insert(0, new EditorBuildSettingsScene(path, true));
+            else scenes.Add(new EditorBuildSettingsScene(path, true));
             EditorBuildSettings.scenes = scenes.ToArray();
         }
     }

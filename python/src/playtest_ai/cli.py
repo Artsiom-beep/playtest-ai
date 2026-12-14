@@ -53,9 +53,13 @@ def main(argv: list[str] | None = None) -> None:
 
     vt = sub.add_parser("visual-train", help="Train the visual bug classifier on screenshots")
     vt.add_argument(
-        "train_prefix", help="Runs <prefix>_s* made with --screenshots --visual-bugs random"
+        "train_prefix",
+        nargs="+",
+        help="Runs <prefix>_s* made with --screenshots --visual-bugs random (one or more scenes)",
     )
-    vt.add_argument("--test-prefix", help="Held-out runs of the normal level: per-cell report")
+    vt.add_argument(
+        "--test-prefix", nargs="+", help="Held-out runs (other seeds or scenes): per-cell report"
+    )
 
     nb = sub.add_parser("npc-benchmark", help="Companion-NPC metrics over many Unity runs")
     nb.add_argument("name")
@@ -98,6 +102,8 @@ def main(argv: list[str] | None = None) -> None:
             record_demos=args.record_demos,
             screenshots=args.screenshots,
             visual_bugs=args.visual_bugs,
+            scene=args.scene,
+            inject_bugs=args.inject_bugs,
         )
         print(json.dumps(started, indent=2))
         if not args.no_wait:
@@ -125,6 +131,8 @@ def main(argv: list[str] | None = None) -> None:
                 args.bot_type,
                 screenshots=args.screenshots,
                 visual_bugs=args.visual_bugs,
+                scene=args.scene,
+                inject_bugs=args.inject_bugs,
             )
         print(json.dumps(summary, indent=2))
     elif args.cmd == "visual-train":
@@ -155,6 +163,14 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _visual_args(p: argparse.ArgumentParser) -> None:
+    """Options shared by `playtest` and `benchmark`: scene, injected bugs, screenshots."""
+    p.add_argument("--scene", default="", help="Scene name or Assets/ path (default: test arena)")
+    p.add_argument(
+        "--inject-bugs",
+        type=int,
+        default=0,
+        help="Plant N random gameplay bugs of each kind (mutation testing)",
+    )
     p.add_argument(
         "--screenshots", action="store_true", help="Save bot screenshots (visual bug classifier)"
     )
@@ -174,13 +190,14 @@ def _runs_with_prefix(prefix: str) -> list[Path]:
     return dirs
 
 
-def _visual_train(train_prefix: str, test_prefix: str | None) -> dict:
-    train_dirs = _runs_with_prefix(train_prefix)
+def _visual_train(train_prefixes: list[str], test_prefixes: list[str] | None) -> dict:
+    train_dirs = [d for p in train_prefixes for d in _runs_with_prefix(p)]
     detector = visual.tune(train_dirs)  # leave-one-run-out on the training runs only
     model = vision_model.train(train_dirs)
     model.info["detector"] = detector
-    if test_prefix:
-        model.info["test_report"] = vision_model.cell_report(model, _runs_with_prefix(test_prefix))
+    if test_prefixes:
+        test_dirs = [d for p in test_prefixes for d in _runs_with_prefix(p)]
+        model.info["test_report"] = vision_model.cell_report(model, test_dirs)
     path = vision_model.save(model)
     out = data_dir() / "benchmarks" / "visual_classifier.json"
     out.parent.mkdir(parents=True, exist_ok=True)

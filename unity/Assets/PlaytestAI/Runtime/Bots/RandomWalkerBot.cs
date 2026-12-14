@@ -14,6 +14,12 @@ namespace PlaytestAI.Bots
     public class RandomWalkerBot : MonoBehaviour
     {
         public Bounds arena = new Bounds(Vector3.zero, new Vector3(38f, 10f, 38f));
+        /// <summary>
+        /// Optional walkable points (SpawnFinder) to pick targets from instead of <see cref="arena"/>.
+        /// In a non-rectangular level the bounding box includes places with no floor; a target
+        /// there is unreachable and the bot would push against the wall in front of it.
+        /// </summary>
+        public System.Collections.Generic.IReadOnlyList<Vector3> targets;
         [Range(0f, 1f)] public float jumpChancePerSecond = 0.15f;
         public float retargetAfterSeconds = 8f;
         [Tooltip("Blocked this long (input but no movement) -> jump.")]
@@ -60,6 +66,13 @@ namespace PlaytestAI.Bots
 
         void PickTarget()
         {
+            _targetSetAt = Time.time;
+            _blockedFor = 0f;
+            if (targets != null && targets.Count > 0)
+            {
+                _target = targets[_rng.Next(targets.Count)];
+                return;
+            }
             _target = new Vector3(
                 Mathf.Lerp(arena.min.x, arena.max.x, (float)_rng.NextDouble()),
                 0f,

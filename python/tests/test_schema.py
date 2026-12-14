@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from playtest_ai.telemetry.loader import load_run
-from playtest_ai.telemetry.schema import Frame, VisibleBox, parse_line, parse_shot
+from playtest_ai.telemetry.schema import Frame, Meta, VisibleBox, parse_line, parse_shot
 
 # Exactly what Unity's TelemetryJson.cs writes (keep in sync with its EditMode test).
 UNITY_FRAME = (
@@ -15,6 +15,23 @@ UNITY_FRAME = (
 
 
 UNITY_VISIBLE_BOX = '{"type":"visible_box","name":"Wall_N","min":[-21,0,20],"max":[21,3,21]}'
+
+
+# Same string as Meta_MatchesPythonSchemaFixture in TelemetryJsonTests.cs.
+UNITY_META = (
+    '{"type":"meta","schema_version":2,"run_id":"court_s1","scene":"Courtyard","build":"0.1",'
+    '"source":"unity","started_at":"2026-12-14T10:00:00Z","tick_hz":10,"bot_count":16,'
+    '"kill_y":-11.5,"play_area":[-24.5,-12,8,28.25]}'
+)
+
+
+def test_parses_unity_meta_with_play_area() -> None:
+    meta = parse_line(UNITY_META)
+    assert isinstance(meta, Meta)
+    assert meta.play_area == (-24.5, -12.0, 8.0, 28.25)
+    # Runs written before play_area existed were all on the test arena.
+    old = parse_line(UNITY_META.replace(',"play_area":[-24.5,-12,8,28.25]', ""))
+    assert isinstance(old, Meta) and old.play_area is None
 
 
 # Same string as Shot_MatchesPythonSchemaFixture in TelemetryJsonTests.cs.

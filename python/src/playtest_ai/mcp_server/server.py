@@ -64,6 +64,8 @@ def run_playtest(
     run_id: str | None = None,
     record_demos: bool = False,
     screenshots: bool = False,
+    scene: str = "",
+    inject_bugs: int = 0,
 ) -> dict[str, Any]:
     """Start a playtest in the open Unity Editor (Play Mode) with N bots for duration_s seconds.
 

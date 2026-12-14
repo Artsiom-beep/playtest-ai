@@ -43,6 +43,8 @@ BASE_FRAME_MS = 16.7
 HOTSPOT_MS_PER_BOT = 6.0  # LaggyZone.costMsPerBot
 
 DEFAULT_BOXES = [
+    # The floor is drawn everywhere, also over the collider hole (it has no collider, not no mesh).
+    VisibleBox(name="Floor", min=(-20.0, -1.0, -20.0), max=(20.0, 0.0, 20.0)),
     VisibleBox(name="Wall_N", min=(-21.0, 0.0, 20.0), max=(21.0, 6.0, 21.0)),
     VisibleBox(name="Wall_S", min=(-21.0, 0.0, -21.0), max=(21.0, 6.0, -20.0)),
     VisibleBox(name="Wall_E", min=(20.0, 0.0, -20.0), max=(21.0, 6.0, 20.0)),

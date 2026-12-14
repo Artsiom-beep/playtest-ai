@@ -37,7 +37,7 @@ def _corner_escape(bot_id: str) -> pl.DataFrame:
 
 def test_corner_escape_is_out_of_bounds_at_exit_point() -> None:
     frames = pl.concat([_corner_escape("a"), _corner_escape("b")])
-    found = find_out_of_bounds(frames, half_size=20.0)
+    found = find_out_of_bounds(frames, play_area=(-20.0, -20.0, 20.0, 20.0))
     assert len(found) == 1
     f = found[0]
     assert f.kind == "out_of_bounds" and f.occurrences == 2
@@ -51,7 +51,7 @@ def test_escape_is_not_reported_as_fall_through_too() -> None:
 
 def test_bot_inside_the_arena_is_not_out_of_bounds() -> None:
     path = [(-19.4 + 0.5 * k, 1.0, 19.4, True) for k in range(60)]  # walks along the north wall
-    assert find_out_of_bounds(_frames(path), half_size=20.0) == []
+    assert find_out_of_bounds(_frames(path)) == []
 
 
 def test_fall_through_of_a_jumping_bot_is_reported_at_the_hole() -> None:
@@ -120,5 +120,52 @@ def test_drifting_under_the_floor_after_a_hole_is_not_out_of_bounds() -> None:
     # Fell through a hole at x = -15 and drifted past the wall plane 25 m under the floor.
     path = [(-12.0 - 0.5 * k, 1.0, 5.0, True) for k in range(6)]  # walks into the hole
     path += [(-15.0 - 0.6 * k, -1.0 - 2.5 * k, 5.0, False) for k in range(12)]  # x: -15 -> -21.6
-    assert find_out_of_bounds(_frames(path), half_size=20.0) == []
+    assert find_out_of_bounds(_frames(path)) == []
     assert len(find_fall_through(_frames(path), kill_y=-10.0)) == 1
+
+
+def test_play_area_of_another_scene() -> None:
+    # Courtyard-like scene: not square, not centred on the origin, floor at y = 5.
+    area = (-24.0, -12.0, 8.0, 28.0)
+    inside = _frames([(-23.0 + k, 6.0, 27.0, True) for k in range(20)], "in")
+    leaves = _frames([(6.0 + 0.5 * k, 6.0, 0.0, True) for k in range(12)], "out")  # past x = 8.5
+    found = find_out_of_bounds(pl.concat([inside, leaves]), play_area=area, kill_y=-5.0)
+    assert [f.bot_ids for f in found] == [["out"]]
+    assert 7.5 <= found[0].position[0] <= 8.5
+    # On the arena's default area the same bot would have been "out" from the start.
+    assert len(find_out_of_bounds(inside, play_area=area, kill_y=-5.0)) == 0
+
+
+def test_below_the_floor_is_not_an_escape() -> None:
+    # Floor at y = 5 (kill_y = -5): a bot that fell through and drifts below it is a fall.
+    under = _frames([(6.0 + 0.5 * k, 2.0, 0.0, False) for k in range(12)], "under")
+    assert find_out_of_bounds(under, play_area=(-24.0, -12.0, 8.0, 28.0), kill_y=-5.0) == []
+
+
+def test_bot_thrown_by_a_jump_pad_into_a_gap_is_not_a_floor_hole() -> None:
+    # L-shaped level: its bounding box includes an empty corner with no floor. A broken jump
+    # pad throws the bot 5 s through the air into that corner, where it drops below the floor.
+    # That is a symptom of the jump pad far away, not a hole in the floor where it lands.
+    path = [(-10.0 + 0.5 * k, 1.0, 0.0, True) for k in range(5)]  # walks onto the pad
+    path += [(-8.0 + 0.2 * k, 1.0 + 3.0 * k - 0.07 * k * k, 0.2 * k, False) for k in range(50)]
+    path += [(2.0, -1.0 - 1.5 * k, 10.0, False) for k in range(10)]  # lands in the empty corner
+    area = (-24.0, -12.0, 8.0, 28.0)
+    assert find_fall_through(_frames(path), kill_y=-10.0, play_area=area) == []
+
+
+def test_falling_where_no_floor_is_drawn_is_not_a_floor_hole() -> None:
+    # L-shaped level: the bot got over a wall into the empty corner of the bounding box. A hole
+    # in the floor is where floor is drawn but has no collider; there is nothing drawn here.
+    from playtest_ai.telemetry.schema import VisibleBox
+
+    path = [(2.0, 1.0, 10.0 + 0.5 * k, True) for k in range(5)]  # last on the ground at z = 12
+    path += [(2.0, -1.0 - 1.5 * k, 13.5, False) for k in range(10)]  # drops behind the wall
+    yard = VisibleBox(name="Yard", min=(-24.0, -1.0, -12.0), max=(8.0, 0.0, 12.0))
+    wall = VisibleBox(name="Wall_N", min=(-8.0, 0.0, 12.0), max=(9.0, 4.0, 13.0))
+    hole_tile = VisibleBox(name="Hole_Tile", min=(0.0, -1.0, 12.5), max=(4.0, 0.0, 16.0))
+    area = (-24.0, -12.0, 8.0, 28.0)
+    frames = _frames(path)
+    assert find_fall_through(frames, -10.0, area, visible_boxes=[yard, wall]) == []
+    # The same fall through a drawn floor tile is a hole; without boxes nothing is filtered.
+    assert len(find_fall_through(frames, -10.0, area, visible_boxes=[yard, hole_tile])) == 1
+    assert len(find_fall_through(frames, -10.0, area)) == 1

@@ -44,7 +44,7 @@ namespace PlaytestAI.Telemetry
 
         public void Unregister(ITelemetrySource source) => _sources.Remove(source);
 
-        public void Begin(string runId, int botCount, float killY)
+        public void Begin(string runId, int botCount, PlaytestAI.Session.PlayArea.Info area)
         {
             if (IsRecording) End();
             RunId = runId;
@@ -57,7 +57,7 @@ namespace PlaytestAI.Telemetry
 
             var scene = gameObject.scene.name;
             _writer.WriteLine(TelemetryJson.Meta(runId, scene, Application.version,
-                DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"), tickHz, botCount, killY));
+                DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"), tickHz, botCount, area.KillY, area.Min, area.Max));
             foreach (var bug in FindObjectsByType<PlantedBug>(FindObjectsSortMode.None))
                 _writer.WriteLine(TelemetryJson.PlantedBug(bug.bugId, bug.KindName, bug.transform.position, bug.radius));
             // What the player can see. Lets analysis tell "blocked by a wall" (expected) from

@@ -58,69 +58,79 @@ namespace PlaytestAI.BugInjection
             return bug;
         }
 
-        /// <summary>A copy of the floor material with broken texture mapping (WorldGrid _Stretch).</summary>
+        /// <summary>
+        /// A copy of the floor material with broken texture mapping. The level's WorldGrid shader
+        /// has its own _Stretch; any other material gets its main texture scale squashed instead.
+        /// </summary>
         public static Material Stretched(Material floor, Vector2 stretch)
         {
             var m = new Material(floor) { name = "StretchedTexture" };
-            m.SetVector("_Stretch", new Vector4(stretch.x, stretch.y, 0f, 0f));
+            if (m.HasProperty("_Stretch")) m.SetVector("_Stretch", new Vector4(stretch.x, stretch.y, 0f, 0f));
+            else m.mainTextureScale = Vector2.Scale(m.mainTextureScale, stretch);
             return m;
         }
 
         /// <summary>
-        /// Training-data runs: removes the fixed planted visual bugs (they are the test set) and
-        /// plants <paramref name="perKind"/> random ones of each kind on free floor tiles.
+        /// Training-data runs: removes the level's fixed visual bugs (they are the test set) and
+        /// plants <paramref name="perKind"/> random ones of each kind on floor pieces found by
+        /// geometry (<see cref="LevelGeometry.FloorPieces"/>), so this works in any scene.
+        /// Bugs keep <see cref="BugInjector.MinDistance"/> from each other and from other bugs.
         /// </summary>
         public static List<VisualBug> SpawnRandom(System.Random rng, int perKind, Transform parent)
         {
             foreach (var old in Object.FindObjectsByType<VisualBug>(FindObjectsSortMode.None)) old.Remove();
 
-            var tiles = new List<Renderer>();
-            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
-                if (r.enabled && r.name.StartsWith("Tile_")) tiles.Add(r);
-            tiles.Sort((a, b) => string.CompareOrdinal(a.name, b.name)); // deterministic for a seed
-            Shuffle(tiles, rng);
-
+            var tiles = LevelGeometry.FloorPieces();
+            LevelGeometry.Shuffle(tiles, rng);
+            var taken = LevelGeometry.PlantedPositions();
             var bugs = new List<VisualBug>();
             var error = new Material(Shader.Find(ErrorShader));
             var next = 0;
-            for (var k = 0; k < perKind && next + 1 < tiles.Count; k++)
+
+            // Picks the next tile with room for a rectangle far from other bugs.
+            bool NextRect(out Renderer tile, out Vector2 centre, out Vector2 size)
             {
-                var hole = tiles[next++];
-                bugs.Add(SplitTile(parent, $"render_hole_r{k}", hole, RandomRect(rng, hole.bounds, out var hs), hs, null));
-                var patchTile = tiles[next++];
-                var s = Range(rng, 0.05f, 0.25f);
-                var stretch = rng.NextDouble() < 0.5 ? new Vector2(s, 1f) : new Vector2(1f, s);
-                var rect = RandomRect(rng, patchTile.bounds, out var ps);
-                bugs.Add(SplitTile(parent, $"stretched_texture_r{k}", patchTile, rect, ps,
-                    Stretched(patchTile.sharedMaterial, stretch)));
+                for (; next < tiles.Count; next++)
+                for (var attempt = 0; attempt < 5; attempt++)
+                {
+                    centre = LevelGeometry.RandomRect(rng, tiles[next].bounds, 1.5f, 4f, out size);
+                    if (!LevelGeometry.FarFrom(new Vector3(centre.x, 0f, centre.y), taken, BugInjector.MinDistance)) continue;
+                    if (!LevelGeometry.RectIsFree(tiles[next].bounds, centre, size)) continue;
+                    tile = tiles[next++];
+                    taken.Add(new Vector3(centre.x, 0f, centre.y));
+                    return true;
+                }
+                tile = null;
+                centre = size = Vector2.zero;
+                return false;
+            }
+
+            for (var k = 0; k < perKind; k++)
+            {
+                if (NextRect(out var hole, out var hc, out var hs))
+                    bugs.Add(SplitTile(parent, $"render_hole_r{k}", hole, hc, hs, null));
+                if (NextRect(out var patchTile, out var pc, out var ps))
+                {
+                    var s = LevelGeometry.Range(rng, 0.05f, 0.25f);
+                    var stretch = rng.NextDouble() < 0.5 ? new Vector2(s, 1f) : new Vector2(1f, s);
+                    bugs.Add(SplitTile(parent, $"stretched_texture_r{k}", patchTile, pc, ps,
+                        Stretched(patchTile.sharedMaterial, stretch)));
+                }
             }
             // Crates on the remaining full tiles.
             for (var k = 0; k < perKind && next < tiles.Count; next++)
             {
                 var t = tiles[next].bounds;
-                var p = new Vector3(Range(rng, t.min.x + 1.5f, t.max.x - 1.5f), t.max.y, Range(rng, t.min.z + 1.5f, t.max.z - 1.5f));
-                var size = Range(rng, 0.6f, 2f);
-                if (Blocked(p, size)) continue; // inside a platform, a step or the ramp
+                var size = LevelGeometry.Range(rng, 0.6f, 2f);
+                var p = new Vector3(LevelGeometry.Range(rng, t.min.x + 1.5f, t.max.x - 1.5f), t.max.y,
+                    LevelGeometry.Range(rng, t.min.z + 1.5f, t.max.z - 1.5f));
+                if (!LevelGeometry.FarFrom(p, taken, BugInjector.MinDistance)) continue;
+                if (LevelGeometry.Blocked(p, Vector3.one * (size / 2f), Quaternion.identity)) continue;
                 bugs.Add(MissingMaterial(parent, $"missing_material_r{k}", p, size, error));
+                taken.Add(p);
                 k++;
             }
             return bugs;
-        }
-
-        static bool Blocked(Vector3 floorPoint, float size)
-        {
-            var hits = Physics.OverlapBox(floorPoint + Vector3.up * (size / 2f + 0.05f), Vector3.one * (size / 2f),
-                Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
-            foreach (var h in hits)
-                if (!h.name.StartsWith("Tile_")) return true;
-            return false;
-        }
-
-        static Vector2 RandomRect(System.Random rng, Bounds tile, out Vector2 size)
-        {
-            size = new Vector2(Range(rng, 1.5f, 4f), Range(rng, 1.5f, 4f));
-            return new Vector2(Range(rng, tile.min.x + 0.5f + size.x / 2f, tile.max.x - 0.5f - size.x / 2f),
-                Range(rng, tile.min.z + 0.5f + size.y / 2f, tile.max.z - 0.5f - size.y / 2f));
         }
 
         static VisualBug Marker(Transform parent, string id, PlantedBugKind kind, Vector3 position, Bounds zone)
@@ -149,17 +159,6 @@ namespace PlaytestAI.BugInjection
             Object.DestroyImmediate(go.GetComponent<Collider>()); // the original tile still collides
             go.GetComponent<Renderer>().sharedMaterial = mat;
             bug.created.Add(go);
-        }
-
-        static float Range(System.Random rng, float a, float b) => a + (float)rng.NextDouble() * (b - a);
-
-        static void Shuffle<T>(IList<T> list, System.Random rng)
-        {
-            for (var i = list.Count - 1; i > 0; i--)
-            {
-                var j = rng.Next(i + 1);
-                (list[i], list[j]) = (list[j], list[i]);
-            }
         }
     }
 }

@@ -23,10 +23,10 @@ Claude -> make_report("run_20261212_101500")         -> heatmap + HTML report
 |---|---|
 | Stuck spots | Bot keeps pushing input but stays within 2.5 m for 6 s; DBSCAN by location |
 | Invisible walls | Bot blocked where no visible geometry (exported render bounds) or other bot explains it |
-| Fall-through | Bot drops below `kill_y`; last ground contact = location of the hole |
+| Fall-through | Bot drops below `kill_y` through drawn floor; reported where it went through |
 | Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
 | Perf drops | Frame time regressed on per-cell bot occupancy (non-negative Lasso): *where* the lag comes from |
-| Out of bounds | Bot gets past the outer walls; reported where it left the playable area |
+| Out of bounds | Bot leaves the play area (the arena's walls, or any scene's collider bounds); reported where it left |
 | Visual bugs | Missing material, holes in rendering, stretched textures: a classifier on bot screenshots, located in 3D from the camera rays |
 
 Details and thresholds: [docs/bug-taxonomy.md](docs/bug-taxonomy.md).
@@ -132,6 +132,45 @@ height of the hit points around a cell (a real pit is deep; a render hole is flo
 stretched texture is weak per cell, since a 16 px cell near the camera holds less than one
 checker square, but a finding only needs the spot in 8 screenshots.
 
+### Any scene: a level it was never tuned on
+
+Everything above was built on one arena. To check that it is not just fitted to that arena,
+`run_playtest` takes `scene` (any scene of the project) and `inject_bugs`. A scene that knows
+nothing about PlaytestAI gets a session automatically. Spawn spots come from down-rays over
+its colliders, and the play area and kill height from its bounds. Bugs are **injected at
+runtime** at random walkable spots (mutation testing): a collider hole cut out of a floor box,
+an invisible wall, a broken jump pad and a lag zone, plus random visual bugs. The test level is
+`Courtyard` (`CourtyardBuilder`). It is L-shaped, with a raised terrace, steps, a colonnade,
+cobblestone and grass textures and a warm low sun, and it has no spawn points or planted bugs.
+
+| Courtyard, 5 runs on seeds never looked at (new bug positions), 16 bots × 120 s | Visual model trained on the arena only | Trained on arena + courtyard |
+|---|---|---|
+| Recall, all 7 kinds | 60% | **89%** |
+| Precision | 56% | **75%** |
+| Gameplay bugs (telemetry detectors, unchanged by the model) | 19 / 20 | 19 / 20 |
+| Visual bugs per cell, precision: missing material / render hole / stretched | 0.93 / 0.06 / 0.06 | 0.95 / 0.81 / 0.68 |
+| *Arena, 5 fresh runs (no regression)* | *100% / 77%* | *98% / 78%* |
+
+- **Telemetry detectors transfer.** 19 of 20 injected gameplay bugs were found with no retuning:
+  1 invisible wall was missed.
+- **The visual model does not transfer.** Magenta is magenta in any scene. But a "hole" or a
+  "stretched" texture only means something against the textures the model knows, and in
+  the first courtyard runs 30 000 cobblestone cells (11% of all) were false render holes. The fix is cheap here: random visual bugs
+  can be planted in any scene, so 8 runs of the new scene are labelled training data, and the
+  model trained on both levels stays as good on the arena.
+- **What the new level broke, and was fixed.** Its bounding box has an empty corner. Bots
+  walked towards targets there and pushed against the wall (they now pick reachable spots).
+  Bots thrown by the broken jump pad, or that got over a wall, fell into that corner and were
+  reported as holes in the floor. Now a hole must be under drawn floor, and the bot must not
+  have been thrown more than 8 m up. Both rules left every arena benchmark unchanged.
+- **Still wrong:** about 3 `stuck` findings per run, where random bots bump into the colonnade's
+  pillars. This is the `stuck` detector's known weak spot (about 2 per run on the arena too);
+  it needs a notion of "a player would just walk around this".
+
+How these numbers were kept honest: the changes were designed on courtyard seeds 1–5. The table
+uses seeds 11–15, which were run only after the changes were done, so the bugs are in other
+places. Details in [docs/ai-workflow.md](docs/ai-workflow.md).
+
 ## Architecture
 
 ```mermaid
@@ -189,6 +228,9 @@ uv run playtest-ai benchmark mybench --seeds 5                                  
 uv run playtest-ai benchmark vis_train --seeds 8 --first-seed 101 --bots 8 --screenshots --visual-bugs random
 uv run playtest-ai benchmark vis_test --seeds 5 --screenshots
 uv run playtest-ai visual-train vis_train --test-prefix vis_test                  # -> data/models/
+# Any scene of the project, with injected bugs (mutation testing), e.g. the second test level
+& "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.CourtyardBuilder.Build
+uv run playtest-ai benchmark court --scene Courtyard --inject-bugs 1 --seeds 5 --screenshots --visual-bugs random
 ```
 
 MCP in Claude Code: the repo's `.mcp.json` registers the server; open the repo in Claude Code and
@@ -222,6 +264,7 @@ The model is still below its teacher.
 - [x] **Phase 5: NPC.** Demonstrations (with DART noise) → BC/GAIL → PPO; 75% of the time in the follow band vs 86–88% for the scripted teacher
 - [x] **Phase 6: regression.** `regress` CLI / `compare_builds` MCP tool: persistent new and fixed findings between run sets, `--fail-on-new` for CI
 - [x] **Phase 7: visual bugs.** Screenshots + per-cell ray geometry, gradient-boosted cell classifier trained on randomly placed bugs; 15/15 held-out planted visual bugs, 0 false visual findings
+- [x] **Phase 8: any scene.** `scene` + `inject_bugs`: automatic session, spawns and play area from geometry, runtime bug injection; second level built from code; 89% recall / 75% precision on fresh courtyard seeds
 - [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

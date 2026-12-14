@@ -7,7 +7,7 @@ When a run ends, Unity also writes `run_complete.json` (`run_id`, `frames`, `dur
 
 | `type` | When | Fields |
 |---|---|---|
-| `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y` |
+| `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y`, `play_area` [min x, min z, max x, max z] (optional) |
 | `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`, `perf_hotspot`; visual: `missing_material`, `render_hole`, `stretched_texture`), `center` [x,y,z], `radius` |
 | `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots |
 | `frame` | every tick, per bot | `t` (game seconds since start), `bot_id`, `pos` [x,y,z] (capsule centre), `vel` [x,y,z], `grounded`, `input` [move_x, move_z, jump], `fps` (real, unscaled) |
@@ -32,7 +32,11 @@ Notes:
 - `planted_bug` records are for evaluation only; detectors never read them.
 - `visible_box` is what a player could see. Detectors use it to tell expected blocks
   (walls) from invisible collisions.
-- Bots respawn at y < -30, below `kill_y` (-10), so a fall is always visible in the samples.
+- Bots respawn 20 m below `kill_y`, so a fall is always visible in the samples.
+- `play_area` and `kill_y` come from the scene's `PlayArea` component (test arena: ±20 m, −10),
+  or, in a scene without one, from its colliders: their XZ bounds, and 10 m under the lowest
+  one. Out-of-bounds, fall-through and coverage use them. Runs without `play_area` were all
+  recorded on the test arena and get its values.
 - Numbers use `.` as the decimal separator regardless of OS locale.
 
 ## Screenshots (optional): `shots.jsonl` + `shots/*.png`
@@ -56,6 +60,6 @@ it moves, 15° down, 70° FOV). One line per shot, `"type":"shot"`:
 ```
 
 ## Changelog
-- **v2, additive**: visual planted bug kinds; `shots.jsonl` (old runs stay valid).
+- **v2, additive**: visual planted bug kinds; `shots.jsonl`; `meta.play_area` (old runs stay valid).
 - **v2**: `visible_box` records; planted kind `stuck_corner` → `stuck_trap`; `run_complete.json`.
 - **v1**: initial.

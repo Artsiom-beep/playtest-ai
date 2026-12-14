@@ -8,6 +8,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/PlaytestAI/Scenes/TestArena.unity
     guid: 914fa7fd3bf8c444aab9374bc684a839
+  - enabled: 1
+    path: Assets/PlaytestAI/Scenes/Courtyard.unity
+    guid: fdd624acb4c54af499534ef84e677dec
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
   m_UseUCBPForAssetBundles: 0

@@ -25,7 +25,13 @@ from playtest_ai.telemetry import load_run  # noqa: E402
 def curve(name: str, times: np.ndarray) -> np.ndarray:
     rows = []
     for folder in sorted(runs_dir().glob(f"{name}_s*")):
-        cov = coverage(load_run(folder).frames, by_time=tuple(float(t) for t in times))
+        run = load_run(folder)
+        cov = coverage(
+            run.frames,
+            by_time=tuple(float(t) for t in times),
+            play_area=run.meta.play_area,
+            kill_y=run.meta.kill_y,
+        )
         rows.append([cov[f"coverage_at_{int(t)}s"] for t in times])
     if not rows:
         raise SystemExit(f"no runs data/runs/{name}_s*")

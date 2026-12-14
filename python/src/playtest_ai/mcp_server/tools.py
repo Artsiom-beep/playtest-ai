@@ -74,7 +74,7 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
         "scene": run.meta.scene,
         "findings": [f.model_dump() for f in findings],
         # How much of the map the bots saw: bugs can only be found where bots go.
-        "coverage": coverage(run.frames),
+        "coverage": coverage(run.frames, play_area=run.meta.play_area, kill_y=run.meta.kill_y),
         "visual": {"status": visual},
     }
     if bugs:
@@ -118,6 +118,8 @@ def compare_runs(baseline_run_id: str, candidate_run_id: str) -> dict[str, Any]:
 # model / by the scripted teacher.
 BOT_TYPES = ("random", "explorer", "mixed", "npc", "npc_teacher")
 VISUAL_BUG_MODES = ("planted", "random")
+# Scene name or project-relative path; no drive letters, no leading slash, no '..'.
+SCENE_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_ ./-]{0,127}")
 
 
 def run_playtest(
@@ -130,15 +132,26 @@ def run_playtest(
     record_demos: bool = False,
     screenshots: bool = False,
     visual_bugs: str = "planted",
+    scene: str = "",
+    inject_bugs: int = 0,
 ) -> dict[str, Any]:
     """Ask the open Unity Editor to start a playtest. Telemetry appears in runs/<run_id>/.
 
     record_demos (npc_teacher only): also save ML-Agents demonstrations to data/demos.
     screenshots: also save first-person screenshots of up to 8 bots (visual bug classifier).
     visual_bugs: "planted" (the level's fixed visual bugs) or "random" (training data).
+    scene: "" = the test arena; otherwise a scene name or "Assets/....unity" path in the project
+        (any scene: spawn points, play area and kill height come from its geometry).
+    inject_bugs: plant this many random gameplay bugs of each kind (invisible wall, collider
+        hole, jump pad with a force typo, lag zone) at random walkable spots: mutation testing,
+        which measures the detectors on a scene that has no bugs planted by hand.
     """
     if visual_bugs not in VISUAL_BUG_MODES:
         raise ValueError(f"visual_bugs must be one of {VISUAL_BUG_MODES}")
+    if scene and (not SCENE_RE.fullmatch(scene) or ".." in scene):
+        raise ValueError("scene must be a scene name or an Assets/... path inside the project")
+    if not 0 <= inject_bugs <= 5:
+        raise ValueError("inject_bugs must be between 0 and 5")
     if not 1 <= bots <= 64:
         raise ValueError("bots must be between 1 and 64")
     if not 5 <= duration_s <= 3600:
@@ -152,8 +165,20 @@ def run_playtest(
     if record_demos and bot_type != "npc_teacher":
         raise ValueError("record_demos needs bot_type 'npc_teacher'")
     run_id = _check_run_id(run_id or datetime.now(timezone.utc).strftime("run_%Y%m%d_%H%M%S"))
+    # A rerun with the same id (benchmarks) must not look complete before Unity has written it.
+    (run_path(run_id) / COMPLETE_MARKER).unlink(missing_ok=True)
     reply = UnityClient().start_playtest(
-        run_id, bots, duration_s, bot_type, seed, time_scale, record_demos, screenshots, visual_bugs
+        run_id,
+        bots,
+        duration_s,
+        bot_type,
+        seed,
+        time_scale,
+        record_demos,
+        screenshots,
+        visual_bugs,
+        scene,
+        inject_bugs,
     )
     return {
         "run_id": run_id,

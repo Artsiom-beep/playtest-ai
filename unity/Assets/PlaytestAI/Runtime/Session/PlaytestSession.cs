@@ -49,6 +49,10 @@ namespace PlaytestAI.Session
         /// removed and random ones planted instead (training data for the visual classifier).
         /// </summary>
         public string visual_bugs = "planted";
+        /// <summary>Scene to play (name or Assets/ path); "" = the test arena. Read by the bridge.</summary>
+        public string scene = "";
+        /// <summary>Mutation testing: random gameplay bugs of each kind to plant (BugInjector).</summary>
+        public int inject_bugs;
     }
 
     /// <summary>
@@ -62,8 +66,8 @@ namespace PlaytestAI.Session
         public GameObject randomBotPrefab;
         public GameObject explorerBotPrefab;
         public GameObject npcPrefab;
+        [Tooltip("Optional. Empty: spawns are found on the scene's walkable floor (SpawnFinder).")]
         public Transform[] spawnPoints;
-        public float killY = -10f;
         public PlaytestRequest defaults = new PlaytestRequest();
         [Tooltip("Leave Play Mode / quit the player when the run ends.")]
         public bool stopWhenDone = true;
@@ -82,6 +86,12 @@ namespace PlaytestAI.Session
         public bool IsFinished { get; private set; }
         public PlaytestRequest Request { get; private set; }
         public bool Training => Request != null && Request.training;
+        public PlayArea.Info Area { get; private set; }
+
+        readonly List<Vector3> _spawns = new List<Vector3>();
+        // Scene without spawn points: walk targets, all walkable floor, bugs included (bots must
+        // not avoid what they are testing; spawns do keep away from bugs).
+        List<Vector3> _walkTargets;
 
         void Awake() => Current = this;
 
@@ -99,14 +109,23 @@ namespace PlaytestAI.Session
             }
 
             UnityEngine.Random.InitState(Request.seed);
+            Area = PlayArea.Resolve();
             // Before the recorder starts: it lists planted bugs and visible renderers.
             if (Request.visual_bugs == "random")
                 VisualBugFactory.SpawnRandom(new System.Random(Request.seed), RandomVisualBugsPerKind, transform);
+            var explicitSpawns = new List<Vector3>();
+            if (spawnPoints != null)
+                foreach (var p in spawnPoints) if (p != null) explicitSpawns.Add(p.position);
+            if (Request.inject_bugs > 0)
+                BugInjector.InjectRandom(new System.Random(Request.seed + 7), Mathf.Min(Request.inject_bugs, 5), Area,
+                    explicitSpawns, transform);
+            FindSpawns(explicitSpawns);
+
             ShotCapture shots = null;
             if (!Request.training)
             {
                 Time.timeScale = Request.time_scale;
-                recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, killY);
+                recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, Area);
                 if (Request.screenshots)
                 {
                     shots = GetComponent<ShotCapture>();
@@ -137,11 +156,41 @@ namespace PlaytestAI.Session
             if (stopWhenDone && !SuppressStop) Stop();
         }
 
+        /// <summary>
+        /// The scene's spawn points if it has some (the arena), otherwise walkable floor found by
+        /// <see cref="SpawnFinder"/>, shuffled with the run's seed so that bots start spread over
+        /// the level (the finder lists them row by row).
+        /// </summary>
+        void FindSpawns(List<Vector3> explicitSpawns)
+        {
+            _spawns.Clear();
+            if (explicitSpawns.Count > 0)
+            {
+                _spawns.AddRange(explicitSpawns);
+                return;
+            }
+            _walkTargets = SpawnFinder.Walkable(Area, avoidBugs: false);
+            var found = SpawnFinder.Walkable(Area);
+            LevelGeometry.Shuffle(found, new System.Random(Request.seed));
+            _spawns.AddRange(found);
+            if (_spawns.Count == 0)
+                Debug.LogError("[PlaytestAI] No walkable floor found for spawns: check the scene's colliders.");
+            Debug.Log($"[PlaytestAI] {found.Count} walkable spawn spots found in the scene.");
+        }
+
+        /// <summary>Before Start (tests): the inspector's spawn points.</summary>
+        List<Vector3> Spawns()
+        {
+            if (_spawns.Count == 0 && spawnPoints != null)
+                foreach (var p in spawnPoints) if (p != null) _spawns.Add(p.position);
+            return _spawns;
+        }
+
         public Vector3 SpawnPoint(int i)
         {
-            if (spawnPoints == null || spawnPoints.Length == 0) return Vector3.up;
-            var n = spawnPoints.Length;
-            return spawnPoints[i % n].position + new Vector3(i / n * 1.2f, 0f, 0f);
+            if (Spawns().Count == 0) return Vector3.up;
+            var n = _spawns.Count;
+            return _spawns[i % n] + new Vector3(i / n * 1.2f, 0f, 0f);
         }
 
         /// <summary>A random spawn point with up to 1 m jitter (resets agents between training episodes).</summary>
@@ -149,8 +198,8 @@ namespace PlaytestAI.Session
         {
             // Not SpawnPoint(Random.Range(0, 1024)): its per-index offset (i / n * 1.2 m) put most
             // agents hundreds of metres outside the arena, so episodes were a fall from the sky.
-            if (spawnPoints == null || spawnPoints.Length == 0) return Vector3.up;
-            var p = spawnPoints[UnityEngine.Random.Range(0, spawnPoints.Length)].position;
+            if (Spawns().Count == 0) return Vector3.up;
+            var p = _spawns[UnityEngine.Random.Range(0, _spawns.Count)];
             return p + new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f, UnityEngine.Random.Range(-1f, 1f));
         }
 
@@ -161,8 +210,17 @@ namespace PlaytestAI.Session
             var motor = bot.GetComponent<BotMotor>();
             motor.botId = name;
             motor.SetSpawn(spawn);
+            motor.respawnY = Area.KillY - 20f; // well under kill_y, so telemetry sees the fall
             var walker = bot.GetComponent<RandomWalkerBot>();
-            if (walker != null) walker.seed = Request.seed * 1000 + i + 1;
+            if (walker != null)
+            {
+                walker.seed = Request.seed * 1000 + i + 1;
+                // Targets inside the play area, 1 m from its edges (arena: +-19 m as before).
+                var size = Area.Max - Area.Min - new Vector2(2f, 2f);
+                var centre = (Area.Min + Area.Max) / 2f;
+                walker.arena = new Bounds(new Vector3(centre.x, 0f, centre.y), new Vector3(size.x, 10f, size.y));
+                if (_walkTargets != null) walker.targets = _walkTargets; // walk only to reachable floor
+            }
             if (Request.training && bot.TryGetComponent<Agent>(out var agent)) agent.MaxStep = trainingEpisodeSteps;
             TelemetryRecorder.Instance?.Register(motor);
             var shots = GetComponent<ShotCapture>();

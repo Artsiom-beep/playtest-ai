@@ -59,3 +59,32 @@ def test_half_written_marker_means_still_recording(data_dir: Path) -> None:
 def test_run_playtest_rejects_unknown_visual_bug_mode() -> None:
     with pytest.raises(ValueError, match="visual_bugs"):
         tools.run_playtest(visual_bugs="everywhere")
+
+
+@pytest.mark.parametrize(
+    "scene", ["../Secrets.unity", "C:/Windows/x.unity", "/etc/passwd", "a" * 200, "Scene;rm"]
+)
+def test_run_playtest_rejects_unsafe_scene_names(scene: str) -> None:
+    # Unity resolves the name through the AssetDatabase anyway; this keeps junk off the bridge.
+    with pytest.raises(ValueError, match="scene"):
+        tools.run_playtest(scene=scene)
+
+
+def test_run_playtest_checks_injected_bug_count() -> None:
+    with pytest.raises(ValueError, match="inject_bugs"):
+        tools.run_playtest(inject_bugs=9)
+
+
+def test_run_playtest_clears_the_marker_of_an_older_run_with_the_same_id(
+    data_dir: Path, monkeypatch
+) -> None:
+    # Re-running a benchmark reuses run ids. The old run_complete.json made wait_for_run return
+    # at once while the new run was still recording, and the next request got a 409.
+    old = data_dir / "runs" / "bench_s1"
+    old.mkdir(parents=True)
+    (old / "run_complete.json").write_text('{"run_id":"bench_s1"}', encoding="utf-8")
+    monkeypatch.setattr(
+        tools.UnityClient, "start_playtest", lambda self, run_id, *a, **k: {"accepted": True}
+    )
+    tools.run_playtest(run_id="bench_s1")
+    assert tools.run_status("bench_s1")["state"] != "complete"
