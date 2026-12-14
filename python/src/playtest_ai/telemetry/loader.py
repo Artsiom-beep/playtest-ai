@@ -27,7 +27,7 @@ class RunData:
     planted_bugs: list[PlantedBug]
     visible_boxes: list[VisibleBox]
     frames: pl.DataFrame  # columns: t, bot_id, x, y, z, vx, vy, vz, grounded, ix, iz, jump, fps
-    events: pl.DataFrame  # columns: t, bot_id, name
+    events: pl.DataFrame  # columns: t, bot_id, name, subject, value
 
     def to_duckdb(self) -> duckdb.DuckDBPyConnection:
         """In-memory DuckDB with `frames` and `events` tables, for ad-hoc SQL analysis."""
@@ -102,14 +102,37 @@ def load_run(path: Path) -> RunData:
             "fps": pl.Float64,
         },
     ).sort(["bot_id", "t"])
+    # Game events (mechanics) say which object (`subject`) and carry a number (`value`, e.g.
+    # the key count after the event) in `data`; bot events (jump, respawn) have neither.
     event_df = pl.DataFrame(
         {
             "t": [e.t for e in events],
             "bot_id": [e.bot_id for e in events],
             "name": [e.name for e in events],
+            "subject": [_subject(e) for e in events],
+            "value": [_value(e) for e in events],
         },
-        schema={"t": pl.Float64, "bot_id": pl.Utf8, "name": pl.Utf8},
+        schema=EVENT_SCHEMA,
     )
     return RunData(
         meta=meta, planted_bugs=bugs, visible_boxes=boxes, frames=frame_df, events=event_df
     )
+
+
+EVENT_SCHEMA = {
+    "t": pl.Float64,
+    "bot_id": pl.Utf8,
+    "name": pl.Utf8,
+    "subject": pl.Utf8,
+    "value": pl.Float64,
+}
+
+
+def _subject(e: Event) -> str | None:
+    s = e.data.get("subject")
+    return None if s is None else str(s)
+
+
+def _value(e: Event) -> float | None:
+    v = e.data.get("value")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None

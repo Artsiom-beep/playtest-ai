@@ -13,6 +13,10 @@ namespace PlaytestAI.BugInjection
         MissingMaterial,
         RenderHole,
         StretchedTexture,
+        // Mechanics bugs: found from the game's events (rules) or from bots passing through walls.
+        BrokenTrigger,
+        ItemNotConsumed,
+        WallClip,
     }
 
     /// <summary>
@@ -40,6 +44,9 @@ namespace PlaytestAI.BugInjection
                 case PlantedBugKind.MissingMaterial: return "missing_material";
                 case PlantedBugKind.RenderHole: return "render_hole";
                 case PlantedBugKind.StretchedTexture: return "stretched_texture";
+                case PlantedBugKind.BrokenTrigger: return "broken_trigger";
+                case PlantedBugKind.ItemNotConsumed: return "item_not_consumed";
+                case PlantedBugKind.WallClip: return "wall_clip";
                 default: throw new System.ArgumentOutOfRangeException(nameof(k), k, null);
             }
         }

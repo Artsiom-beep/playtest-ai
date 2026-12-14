@@ -24,6 +24,10 @@ EXPECTED_KIND: dict[PlantedBugKind, FindingKind] = {
     "missing_material": "missing_material",
     "render_hole": "render_hole",
     "stretched_texture": "stretched_texture",
+    # Mechanics: rules over game events (analysis/mechanics.py) and wall clips (clipping.py).
+    "broken_trigger": "rule_violation",
+    "item_not_consumed": "rule_violation",
+    "wall_clip": "wall_clip",
 }
 
 
@@ -36,6 +40,8 @@ SECONDARY_KINDS: dict[PlantedBugKind, set[FindingKind]] = {
     "collider_hole": {"stuck"},
     # The 10x jump pad launches bots over the outer walls: they fall out of the world.
     "physics_spike": {"fall_through"},
+    # A door that stays shut leaves bots pushing against it.
+    "broken_trigger": {"stuck"},
 }
 
 

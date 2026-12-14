@@ -27,6 +27,8 @@ Claude -> make_report("run_20261212_101500")         -> heatmap + HTML report
 | Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
 | Perf drops | Frame time regressed on per-cell bot occupancy (non-negative Lasso): *where* the lag comes from |
 | Out of bounds | Bot leaves the play area (the arena's walls, or any scene's collider bounds); reported where it left |
+| Broken mechanics | Rules over the game's own events (`PlaytestEvents.Log`): a pulled lever must open its door, unlocking must spend a key; agents can state their own rules (`check_rules`) |
+| Wall clips | A bot's movement step passes through a visible wall from one side to the other (dash, teleport, fast movement) |
 | Visual bugs | Missing material, holes in rendering, stretched textures: a classifier on bot screenshots, located in 3D from the camera rays |
 
 Details and thresholds: [docs/bug-taxonomy.md](docs/bug-taxonomy.md).
@@ -171,6 +173,37 @@ How these numbers were kept honest: the changes were designed on courtyard seeds
 uses seeds 11–15, which were run only after the changes were done, so the bugs are in other
 places. Details in [docs/ai-workflow.md](docs/ai-workflow.md).
 
+### Mechanics: levers, doors, keys and a dash
+
+Walking bots find holes and walls, but a level with mechanics breaks in other ways: a door
+opens only once, a key is not spent, a dash goes through glass. Three small hooks cover this,
+each one a game could add to its own code. **Game events:** `PlaytestEvents.Log(actor,
+"door_opened", "Door_A")` where a mechanic happens. **Actions:** the scene's `PlaytestActions`
+lets bots press the same buttons as a player (they walk to levers, keys and doors, press
+interact, and dash). **Rules** over the events: "a pulled lever opens its door within 2 s",
+"unlocking a door spends a key". An agent that read the game's scripts can pass its own rules to
+the MCP tool `check_rules`. A separate detector needs no events: a movement step that goes
+through a visible wall from one face to the opposite one is a `wall_clip`.
+
+`MechanicsLab` (built from code) has three rooms, four lever doors and locked doors, three keys
+and glass panes. Three bugs are planted the way they happen in real code: a door that forgets to
+reset its "open" flag, a locked door that does not take the key, and a dash whose collision mask
+misses the glass layer. Each one has a twin without the bug, so findings at the twin are false.
+
+| MechanicsLab, 5 runs on fresh seeds (11–15), 16 bots × 120 s | |
+|---|---|
+| Recall | **100%** (15 / 15) |
+| Mechanics findings (`rule_violation`, `wall_clip`) | 15, all true, none at the twins |
+| Precision, all findings | 70% (false: 8 `stuck` where bots press against walls, 2 `physics_anomaly` from dashes) |
+| *Arena with the same bot changes, 5 runs* | *100% / 93% (was 100% / 70%)* |
+
+The first lab runs had 43% precision. Bots blocked by a closed door jumped, and every jump
+reset their "blocked" timer, so they hopped at the door for 8 s; then they picked a new target
+behind the same wall. Now a blocked bot tries to open the door and turns away. This also took
+the arena's random-bot precision from 70% to 93%. Checking the clip detector on all 155 stored
+runs found NPC episode resets that looked like walking through the pit walls: teleports are now
+logged. The rules and dash were designed on lab seeds 1–3; the table uses seeds 11–15.
+
 ## Architecture
 
 ```mermaid
@@ -231,6 +264,9 @@ uv run playtest-ai visual-train vis_train --test-prefix vis_test                
 # Any scene of the project, with injected bugs (mutation testing), e.g. the second test level
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.CourtyardBuilder.Build
 uv run playtest-ai benchmark court --scene Courtyard --inject-bugs 1 --seeds 5 --screenshots --visual-bugs random
+# A level with mechanics (levers, doors, keys, dash) and planted mechanics bugs
+& "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.MechanicsLabBuilder.Build
+uv run playtest-ai benchmark mech --scene MechanicsLab --seeds 5
 ```
 
 MCP in Claude Code: the repo's `.mcp.json` registers the server; open the repo in Claude Code and
@@ -265,6 +301,7 @@ The model is still below its teacher.
 - [x] **Phase 6: regression.** `regress` CLI / `compare_builds` MCP tool: persistent new and fixed findings between run sets, `--fail-on-new` for CI
 - [x] **Phase 7: visual bugs.** Screenshots + per-cell ray geometry, gradient-boosted cell classifier trained on randomly placed bugs; 15/15 held-out planted visual bugs, 0 false visual findings
 - [x] **Phase 8: any scene.** `scene` + `inject_bugs`: automatic session, spawns and play area from geometry, runtime bug injection; second level built from code; 89% recall / 75% precision on fresh courtyard seeds
+- [x] **Phase 9: mechanics.** Game events + rules (`check_rules`), bot actions (interact, dash), wall-clip detector, `MechanicsLab` with 3 planted mechanics bugs: 15/15 on fresh seeds, no false mechanics findings
 - [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

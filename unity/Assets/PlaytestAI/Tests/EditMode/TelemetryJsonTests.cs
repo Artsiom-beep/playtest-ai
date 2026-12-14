@@ -73,6 +73,20 @@ namespace PlaytestAI.Tests
         }
 
         [Test]
+        public void GameEventAndDynamicBox_MatchPythonSchemaFixtures()
+        {
+            // Same strings as UNITY_GAME_EVENT and UNITY_DYNAMIC_BOX in python/tests/test_schema.py.
+            Assert.AreEqual(
+                "{\"type\":\"event\",\"t\":12.5,\"bot_id\":\"bot_03\",\"name\":\"door_unlocked\",\"data\":{\"subject\":\"LockedDoor_B\",\"value\":1}}",
+                TelemetryJson.Event(12.5f, "bot_03", "door_unlocked", "LockedDoor_B", 1f));
+            Assert.AreEqual(
+                "{\"type\":\"visible_box\",\"name\":\"Door_A\",\"min\":[-1,0,-0.1],\"max\":[1,3,0.1],\"dynamic\":true}",
+                TelemetryJson.VisibleBox("Door_A", new Vector3(-1f, 0f, -0.1f), new Vector3(1f, 3f, 0.1f), true));
+            // No subject and no value: the plain event, as before.
+            Assert.AreEqual(TelemetryJson.Event(1f, "b", "jump"), TelemetryJson.Event(1f, "b", "jump", null, null));
+        }
+
+        [Test]
         public void PlantedBugKinds_UsePythonNames()
         {
             Assert.AreEqual("stuck_trap", PlantedBug.ToSnakeCase(PlantedBugKind.StuckTrap));

@@ -24,6 +24,7 @@
 | Editor bridge | `unity/.../Editor/Bridge/PlaytestBridgeServer.cs` | `HttpListener` on 127.0.0.1:8765, main-thread queue |
 | MCP server | `python/src/playtest_ai/mcp_server/server.py` | FastMCP, stdio; logic in `tools.py` for testability |
 | Synthetic runs | `python/src/playtest_ai/synthetic.py` | same planted bugs as the arena; lets CI run without Unity |
+| Mechanics | `unity/.../Runtime/Mechanics/` | `Interactable`, `Lever`, `Door`, `LockedDoor`, `KeyPickup`, `Inventory` (the lab's mechanics) |
 | Training | `python/training/` | separate env, ML-Agents 4.x (Unity) / mlagents 1.1 (Python) |
 
 ## How the MCP server reaches Unity
@@ -59,6 +60,21 @@ scenes (`AssetDatabase`, never a file path). A scene that knows nothing about Pl
 
 `CourtyardBuilder` builds a second level in that role: an L-shaped courtyard with a terrace,
 steps, a colonnade and other textures and light, with no session, spawn points or bugs.
+
+## Mechanics
+
+Movement telemetry says where bots were, not what the game did. For levels with mechanics, three
+pieces are added, each a small hook a real game could have:
+
+| Piece | Where | What it does |
+|---|---|---|
+| Game events | `Runtime/Telemetry/PlaytestEvents.cs` | `PlaytestEvents.Log(actor, name, subject, value)`: one line in the game's own code where a mechanic happens; a no-op when no playtest records |
+| Actions | `PlaytestActions` (scene), `BotMotor.Dash` / `BotMotor.Interact` | the scene declares which buttons a player has; random bots then walk to levers, keys and doors, press interact, and dash (also when blocked, like players do) |
+| Rules | `analysis/mechanics.py`, MCP `check_rules` | what must follow what (`expect_after`) and what a counter must do (`counter_change`); an agent that read the game's scripts can state its own rules |
+
+`find_wall_clips` (`analysis/clipping.py`) needs no events: it checks every movement step
+against the visible boxes. Doors and pickups mark their boxes `dynamic` (`IDynamicPart`), so walking through an open door or a key is no clip.
+`MechanicsLabBuilder` builds the test level (planted bugs in [bug-taxonomy.md](bug-taxonomy.md)).
 
 ## Headless playtest server
 

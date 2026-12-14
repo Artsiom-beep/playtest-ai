@@ -30,6 +30,16 @@ namespace PlaytestAI.Bots
         public float giveUpAfter = 15f;
         public int seed;
 
+        [Header("Abilities (used only if the scene has them: PlaytestActions)")]
+        [Tooltip("Go to levers, keys and doors and press interact.")]
+        public bool useInteractables;
+        [Tooltip("Chance that a new target is something to use rather than a place.")]
+        [Range(0f, 1f)] public float interactTargetChance = 0.35f;
+        [Tooltip("Dashes per second while walking (and always when blocked), if the motor can dash.")]
+        public float dashChancePerSecond = 0.25f;
+
+        PlaytestAI.Mechanics.Interactable _targetObject;
+
         BotMotor _motor;
         System.Random _rng;
         Vector3 _target;
@@ -64,10 +74,40 @@ namespace PlaytestAI.Bots
             if (_rng != null) PickTarget();
         }
 
-        void PickTarget()
+        /// <summary>
+        /// New target. After being blocked, a player turns away from the obstacle: draw a few
+        /// targets and keep the first one that is not in the blocked direction (more than ~75°
+        /// off). Without this, in a level of rooms most targets lie behind the same wall and bots
+        /// pressed against it until the stuck detector fired.
+        /// </summary>
+        void PickTarget(Vector3? blockedDirection = null)
+        {
+            const int tries = 6;
+            for (var i = 0; i < tries; i++)
+            {
+                DrawTarget();
+                if (blockedDirection == null) return;
+                var to = _target - transform.position;
+                to.y = 0f;
+                if (Vector3.Dot(to.normalized, blockedDirection.Value.normalized) < 0.25f) return;
+            }
+        }
+
+        void DrawTarget()
         {
             _targetSetAt = Time.time;
             _blockedFor = 0f;
+            _targetObject = null;
+            // A curious player goes to things that look usable. All of them, buggy or not:
+            // nothing here knows which ones are broken. (No RNG draw without interactables,
+            // so runs of scenes without them are unchanged.)
+            var usable = PlaytestAI.Mechanics.Interactable.All;
+            if (useInteractables && usable.Count > 0 && _rng.NextDouble() < interactTargetChance)
+            {
+                _targetObject = usable[_rng.Next(usable.Count)];
+                _target = _targetObject.transform.position;
+                return;
+            }
             if (targets != null && targets.Count > 0)
             {
                 _target = targets[_rng.Next(targets.Count)];
@@ -100,15 +140,34 @@ namespace PlaytestAI.Bots
 
             var to = _target - pos;
             to.y = 0f;
+            if (_targetObject != null && Vector3.Distance(pos, _targetObject.transform.position) <
+                PlaytestAI.Mechanics.Interactable.Reach - 0.2f)
+            {
+                _motor.Interact();
+                PickTarget();
+                to = _target - pos;
+                to.y = 0f;
+            }
             if (to.magnitude < 0.75f || Time.time - _targetSetAt > retargetAfterSeconds) PickTarget();
 
             var v = _motor.Velocity;
             var horizontalSpeed = new Vector2(v.x, v.z).magnitude;
-            _blockedFor = horizontalSpeed < 0.5f && _motor.Grounded ? _blockedFor + Time.deltaTime : 0f;
+            // Blocked = no horizontal progress, in the air too: a bot that jumps at a wall is
+            // still blocked (counting only on the ground reset the timer at every jump, and bots
+            // hopped at a closed door until retargetAfterSeconds).
+            _blockedFor = horizontalSpeed < 0.5f ? _blockedFor + Time.deltaTime : 0f;
 
             var jump = _rng.NextDouble() < jumpChancePerSecond * Time.deltaTime;
             if (_blockedFor > jumpWhenBlockedAfter) jump = true;
-            if (_blockedFor > retargetWhenBlockedAfter) PickTarget();
+            if (_motor.canDash && (_blockedFor > jumpWhenBlockedAfter ||
+                                   _rng.NextDouble() < dashChancePerSecond * Time.deltaTime))
+                _motor.Dash(new Vector3(to.x, 0f, to.z)); // blocked: players try to dash past it
+            if (_blockedFor > retargetWhenBlockedAfter)
+            {
+                // A player at a closed door tries to open it before turning away.
+                if (useInteractables) _motor.Interact();
+                PickTarget(blockedDirection: new Vector3(to.x, 0f, to.z));
+            }
 
             _motor.SetInput(new Vector2(to.x, to.z).normalized, jump);
         }

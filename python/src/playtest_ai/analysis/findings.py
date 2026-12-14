@@ -19,6 +19,9 @@ FindingKind = Literal[
     "missing_material",
     "render_hole",
     "stretched_texture",
+    # Mechanics (analysis/mechanics.py, analysis/clipping.py):
+    "rule_violation",
+    "wall_clip",
 ]
 
 

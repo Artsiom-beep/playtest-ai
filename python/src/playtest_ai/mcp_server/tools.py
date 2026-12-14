@@ -12,10 +12,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pydantic import ValidationError
+
 from playtest_ai.analysis import find_all
 from playtest_ai.analysis.coverage import coverage
 from playtest_ai.analysis.findings import Finding
 from playtest_ai.analysis.heatmap import render_heatmap
+from playtest_ai.analysis.mechanics import check_rules as check_mechanics
+from playtest_ai.analysis.mechanics import parse_rules
 from playtest_ai.analysis.npc import npc_metrics
 from playtest_ai.analysis.visual import find_visual_bugs
 from playtest_ai.bridge import UnityClient
@@ -80,6 +84,32 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     if bugs:
         result["evaluation"] = evaluate(findings, bugs).model_dump()
     return result
+
+
+MAX_RULES = 100
+
+
+def check_rules(run_id: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
+    """Check game-mechanics rules (see analysis/mechanics.py) on a recorded run.
+
+    For an agent that read the game's scripts and wants to test what they promise. Returns
+    the violations and how often each event occurred (which events the game reports).
+    """
+    if not isinstance(rules, list) or not 1 <= len(rules) <= MAX_RULES:
+        raise ValueError(f"rules must be a list of 1..{MAX_RULES} rules")
+    try:
+        parsed = parse_rules(rules)
+    except ValidationError as exc:
+        raise ValueError(f"invalid rules: {exc.errors(include_url=False)}") from exc
+    run = load_run(run_path(_check_run_id(run_id)))
+    counts = run.events.group_by("name").len().sort("name").rows()
+    findings = check_mechanics(run.frames, run.events, parsed)
+    return {
+        "run_id": run_id,
+        "rules": [r.name for r in parsed],
+        "event_counts": {name: n for name, n in counts},
+        "findings": [f.model_dump() for f in findings],
+    }
 
 
 def make_report(run_id: str) -> dict[str, Any]:

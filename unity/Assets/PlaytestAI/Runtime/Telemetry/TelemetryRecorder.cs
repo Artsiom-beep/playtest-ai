@@ -65,7 +65,8 @@ namespace PlaytestAI.Telemetry
             foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
                 if (!r.enabled || r.GetComponentInParent<ITelemetrySource>() != null) continue;
-                _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max));
+                var moving = r.GetComponentInParent<PlaytestAI.Mechanics.IDynamicPart>() != null;
+                _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max, moving));
             }
             Debug.Log($"[PlaytestAI] Recording run '{runId}' to {dir}");
         }
@@ -74,6 +75,13 @@ namespace PlaytestAI.Telemetry
         {
             if (!IsRecording) return;
             _writer.WriteLine(TelemetryJson.Event(RunTime, source.BotId, name));
+        }
+
+        /// <summary>A game event; see <see cref="PlaytestEvents"/>.</summary>
+        public void LogEvent(string botId, string name, string subject, float? value)
+        {
+            if (!IsRecording) return;
+            _writer.WriteLine(TelemetryJson.Event(RunTime, botId, name, subject, value));
         }
 
         public void End()

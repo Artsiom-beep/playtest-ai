@@ -19,4 +19,5 @@ def test_server_registers_all_tools() -> None:
         "unity_status",
         "npc_quality",
         "compare_builds",
+        "check_rules",
     }

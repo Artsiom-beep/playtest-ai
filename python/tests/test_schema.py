@@ -89,3 +89,33 @@ def test_synthetic_run_roundtrip(synthetic_run) -> None:
     con = synthetic_run.to_duckdb()
     (bots,) = con.execute("select count(distinct bot_id) from frames").fetchone()
     assert bots == 8
+
+
+UNITY_GAME_EVENT = (
+    '{"type":"event","t":12.5,"bot_id":"bot_03","name":"door_unlocked",'
+    '"data":{"subject":"LockedDoor_B","value":1}}'
+)
+UNITY_DYNAMIC_BOX = (
+    '{"type":"visible_box","name":"Door_A","min":[-1,0,-0.1],"max":[1,3,0.1],"dynamic":true}'
+)
+
+
+def test_parses_unity_game_event_and_dynamic_box(tmp_path) -> None:
+    from playtest_ai.telemetry.loader import load_run
+
+    ev = parse_line(UNITY_GAME_EVENT)
+    assert ev.data == {"subject": "LockedDoor_B", "value": 1}
+    box = parse_line(UNITY_DYNAMIC_BOX)
+    assert box.dynamic is True and parse_line(UNITY_VISIBLE_BOX).dynamic is False
+    run = tmp_path / "r"
+    run.mkdir()
+    lines = [UNITY_META, UNITY_DYNAMIC_BOX, UNITY_FRAME, UNITY_GAME_EVENT]
+    (run / "telemetry.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    events = load_run(run).events
+    assert events.row(0, named=True) == {
+        "t": 12.5,
+        "bot_id": "bot_03",
+        "name": "door_unlocked",
+        "subject": "LockedDoor_B",
+        "value": 1.0,
+    }

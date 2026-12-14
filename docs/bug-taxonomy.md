@@ -36,6 +36,29 @@ Not injected: `stuck_trap` (a pit has to be cut into the level's mesh; a box flo
 an arbitrary mesh cannot). Floors made of one big mesh collider are skipped: there is no box to
 split. `visual_bugs: "random"` plants the three visual kinds the same way in any scene.
 
+## Mechanics bugs (MechanicsLab)
+
+Walking telemetry cannot tell that a door did not open or a key was not spent. The game reports
+what its mechanics do (`PlaytestEvents.Log`, see [telemetry-schema.md](telemetry-schema.md)),
+bots press the same buttons as a player (interact, dash; enabled by the scene's
+`PlaytestActions`), and rules say what must follow what. `MechanicsLabBuilder` builds three
+rooms in a row; each inner wall has an archway, a lever door (a lever on each side) and a locked
+door; one key per room; glass panes and thin walls. Each planted bug has a twin without it, so a
+finding at the twin is a false positive.
+
+| Planted kind | Lab position | How it is built (a typical real bug) | Expected finding | Detector |
+|---|---|---|---|---|
+| `broken_trigger` | (6, 0, -4) `Door_B` | `Door.resetsAfterClose = false`: the door never clears its "open" flag, so it opens once; every later pull only extends a timer. Twin: `Door_A` | `rule_violation` (also `stuck`: bots pushing against the shut door) | `check_rules` |
+| `item_not_consumed` | (6, 0, 4) `LockedDoor_B` | `LockedDoor.consumesKey = false`: opens and keeps the key. Twin: `LockedDoor_A` | `rule_violation` | `check_rules` |
+| `wall_clip` | (0, 0, -4.5) `GlassPane` | the pane is on layer TransparentFX, which `BotMotor.dashBlockers` (Default only) misses: walking is blocked, a dash goes through. Twins: `Partition_A`/`_B` | `wall_clip` | `find_wall_clips` |
+
+Default rules (`analysis/mechanics.py`; agents pass their own to the MCP tool `check_rules`):
+
+| Rule | Type | Meaning |
+|---|---|---|
+| a pulled lever opens its door | `expect_after` | `lever_pulled` (subject = door) → `door_opened` of that door within 2 s, unless the door is already open (`cancelled_by: door_closed` tracks its state) |
+| unlocking a door spends a key | `counter_change` | `key_picked` / `door_unlocked` carry the actor's key count; on `door_unlocked` it must drop by 1 |
+
 ## Detectors
 
 | Finding | Rule |
@@ -46,6 +69,9 @@ split. `visual_bugs: "random"` plants the three visual kinds the same way in any
 | `out_of_bounds` | bot centre gets more than 0.5 m outside `meta.play_area` (arena: the inner faces of the outer walls, |x| or |z| > 20.5) while above the floor; reported at the last point inside |
 | `physics_anomaly` | IsolationForest outliers in speed / implied speed / acceleration / vertical speed, clustered; must affect ≥ 2 different bots (reproducible) **and** reach an anomaly score ≥ 0.79. `contamination` alone always flags the top 0.2% of frames, even in a run without bugs; over 25 benchmark runs real anomalies scored ≥ 0.81 and false ones ≤ 0.77. Frames below `kill_y` are ignored (the bot already fell out) |
 | `perf_drop` | frame time (ms) per sample = sum of per-cell costs × bots in the cell (2 m grid), fitted with non-negative Lasso; adjacent cells with weight > 1 ms are grouped, and a group is reported if its total cost is ≥ 4 ms **and** ≥ 30% of the median frame time. The first 2 s (Play Mode start) are skipped and frame times are clipped at the 99.5th percentile |
+
+| `rule_violation` | a mechanics rule broken; grouped by (rule, subject), reported when it happened ≥ 2 times; placed at the actor's position at the first violation. Deadlines that fall after the end of the run are not violations |
+| `wall_clip` | the straight segment between two consecutive samples of a bot (≤ 0.25 s apart, not a respawn) passes through a visible, non-`dynamic` box from one face to the opposite one, with both ends outside it, and the box overlaps the body at that point (more than 0.6 m above the feet: not a step or a low wall jumped over). In through one face and out through a side face is not counted: tilted objects (the arena ramp) have empty corners in their axis-aligned box. Steps after a `respawn`/`teleport` event, or longer than 10 m (an unlogged teleport), are skipped. One finding per box; one crossing is enough (none in 155 stored runs of other levels) |
 
 | visual kinds | per screenshot cell (8×8 grid of 16 px): colour, gradients, structure tensor of the cell and of its 3×3 neighbourhood, geometry from the camera rays (distance, hit height, nearest point, depth gap, min/max height around). Gradient-boosted trees classify each cell; buggy cells' nearest points are clustered, a spot must be seen in `min_shots` screenshots, one finding per spot. `threshold`/`min_shots` are chosen by leave-one-run-out on the training runs |
 

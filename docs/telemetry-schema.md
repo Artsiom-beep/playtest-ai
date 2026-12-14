@@ -8,10 +8,10 @@ When a run ends, Unity also writes `run_complete.json` (`run_id`, `frames`, `dur
 | `type` | When | Fields |
 |---|---|---|
 | `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y`, `play_area` [min x, min z, max x, max z] (optional) |
-| `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`, `perf_hotspot`; visual: `missing_material`, `render_hole`, `stretched_texture`), `center` [x,y,z], `radius` |
-| `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots |
+| `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`, `perf_hotspot`; visual: `missing_material`, `render_hole`, `stretched_texture`; mechanics: `broken_trigger`, `item_not_consumed`, `wall_clip`), `center` [x,y,z], `radius` |
+| `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots; `dynamic: true` (optional) for parts that move or come and go, such as doors and pickups (`IDynamicPart`): their box is where they were at the start |
 | `frame` | every tick, per bot | `t` (game seconds since start), `bot_id`, `pos` [x,y,z] (capsule centre), `vel` [x,y,z], `grounded`, `input` [move_x, move_z, jump], `fps` (real, unscaled) |
-| `event` | on occurrence | `t`, `bot_id`, `name` (`jump`, `launched`, `fell_out_of_world`, `gave_up`, `respawn`, …) |
+| `event` | on occurrence | `t`, `bot_id`, `name` (`jump`, `launched`, `fell_out_of_world`, `gave_up`, `respawn`, `teleport`, `dash`, …), `data` (optional): game events from `PlaytestEvents.Log` carry `subject` (which object, e.g. `Door_B`) and `value` (a number after the event, e.g. the key count); `bot_id` is `world` for events no character caused |
 
 Bot ids: `bot_XX` for `random` / `explorer` runs. `npc` / `npc_teacher` runs spawn pairs
 `leader_XX` (random walker playing the "player") and `npc_XX` (its companion); `meta.bot_count`
@@ -25,6 +25,7 @@ Example:
 {"type":"visible_box","name":"Wall_N","min":[-21,0,20],"max":[21,3,21]}
 {"type":"frame","t":1.5,"bot_id":"bot_00","pos":[1.25,1,-3.5],"vel":[0,0,4],"grounded":true,"input":[0,1,0],"fps":59.9}
 {"type":"event","t":7.2,"bot_id":"bot_02","name":"respawn"}
+{"type":"event","t":12.5,"bot_id":"bot_03","name":"door_unlocked","data":{"subject":"LockedDoor_B","value":1}}
 ```
 
 Notes:
@@ -37,6 +38,10 @@ Notes:
   or, in a scene without one, from its colliders: their XZ bounds, and 10 m under the lowest
   one. Out-of-bounds, fall-through and coverage use them. Runs without `play_area` were all
   recorded on the test arena and get its values.
+- Game events (mechanics) are what the game's own code reports: `PlaytestEvents.Log(actor,
+  "door_opened", "Door_A")`, one line added where the mechanic happens. The mechanics lab
+  reports `lever_pulled`, `door_opened`, `door_closed`, `door_locked`, `door_unlocked`,
+  `key_picked`; rules over them are in `analysis/mechanics.py`.
 - Numbers use `.` as the decimal separator regardless of OS locale.
 
 ## Screenshots (optional): `shots.jsonl` + `shots/*.png`
@@ -60,6 +65,7 @@ it moves, 15° down, 70° FOV). One line per shot, `"type":"shot"`:
 ```
 
 ## Changelog
+- **v2, additive**: `event.data` `subject`/`value` for game events; `visible_box.dynamic`; mechanics planted kinds.
 - **v2, additive**: visual planted bug kinds; `shots.jsonl`; `meta.play_area` (old runs stay valid).
 - **v2**: `visible_box` records; planted kind `stuck_corner` → `stuck_trap`; `run_complete.json`.
 - **v1**: initial.

@@ -57,6 +57,10 @@ PlantedBugKind = Literal[
     "missing_material",
     "render_hole",
     "stretched_texture",
+    # Mechanics bugs: found from game events (rules) or from bots passing through walls.
+    "broken_trigger",
+    "item_not_consumed",
+    "wall_clip",
 ]
 
 
@@ -73,6 +77,9 @@ class VisibleBox(BaseModel):
     name: str
     min: Vec3
     max: Vec3
+    # A part that moves or comes and goes (a door, a pickup): where it is at the start is not
+    # where it always is, so the wall-clip check skips it.
+    dynamic: bool = False
 
 
 class Frame(BaseModel):

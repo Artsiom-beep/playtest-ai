@@ -23,6 +23,8 @@ MARKERS = {
     "missing_material": "P",
     "render_hole": "o",
     "stretched_texture": "h",
+    "rule_violation": "P",
+    "wall_clip": "|",
 }
 
 

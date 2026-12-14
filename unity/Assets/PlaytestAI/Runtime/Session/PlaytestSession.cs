@@ -211,6 +211,8 @@ namespace PlaytestAI.Session
             motor.botId = name;
             motor.SetSpawn(spawn);
             motor.respawnY = Area.KillY - 20f; // well under kill_y, so telemetry sees the fall
+            var actions = FindFirstObjectByType<PlaytestActions>();
+            motor.canDash = actions != null && actions.dash;
             var walker = bot.GetComponent<RandomWalkerBot>();
             if (walker != null)
             {
@@ -220,6 +222,7 @@ namespace PlaytestAI.Session
                 var centre = (Area.Min + Area.Max) / 2f;
                 walker.arena = new Bounds(new Vector3(centre.x, 0f, centre.y), new Vector3(size.x, 10f, size.y));
                 if (_walkTargets != null) walker.targets = _walkTargets; // walk only to reachable floor
+                walker.useInteractables = actions != null && actions.interact;
             }
             if (Request.training && bot.TryGetComponent<Agent>(out var agent)) agent.MaxStep = trainingEpisodeSteps;
             TelemetryRecorder.Instance?.Register(motor);

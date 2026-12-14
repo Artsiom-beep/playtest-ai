@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
@@ -30,10 +31,11 @@ namespace PlaytestAI.Telemetry
         }
 
         /// <summary>Axis-aligned bounds of something the player can see (a Renderer).</summary>
-        public static string VisibleBox(string name, Vector3 min, Vector3 max)
+        public static string VisibleBox(string name, Vector3 min, Vector3 max, bool dynamic = false)
         {
+            // "dynamic": a moving part (a door); the field is left out for the usual static box.
             return "{\"type\":\"visible_box\",\"name\":" + Str(name) + ",\"min\":" + Vec(min) +
-                   ",\"max\":" + Vec(max) + "}";
+                   ",\"max\":" + Vec(max) + (dynamic ? ",\"dynamic\":true" : "") + "}";
         }
 
         public static string Frame(float t, string botId, Vector3 pos, Vector3 vel, bool grounded,
@@ -49,6 +51,18 @@ namespace PlaytestAI.Telemetry
         {
             return "{\"type\":\"event\",\"t\":" + Num(t) + ",\"bot_id\":" + Str(botId) +
                    ",\"name\":" + Str(name) + "}";
+        }
+
+        /// <summary>A game event (mechanics): which object, and optionally a number such as the
+        /// key count after the event. Goes into the event's "data" (schema.py Event.data).</summary>
+        public static string Event(float t, string botId, string name, string subject, float? value)
+        {
+            var data = new List<string>(2);
+            if (subject != null) data.Add("\"subject\":" + Str(subject));
+            if (value.HasValue) data.Add("\"value\":" + Num(value.Value));
+            if (data.Count == 0) return Event(t, botId, name);
+            return "{\"type\":\"event\",\"t\":" + Num(t) + ",\"bot_id\":" + Str(botId) +
+                   ",\"name\":" + Str(name) + ",\"data\":{" + string.Join(",", data) + "}}";
         }
 
         /// <summary>

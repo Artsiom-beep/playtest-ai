@@ -88,3 +88,22 @@ def test_run_playtest_clears_the_marker_of_an_older_run_with_the_same_id(
     )
     tools.run_playtest(run_id="bench_s1")
     assert tools.run_status("bench_s1")["state"] != "complete"
+
+
+def test_check_rules_runs_an_agents_own_rules(synthetic_run, data_dir: Path) -> None:
+    # The synthetic run has bot events only: a rule on game events finds nothing, and the
+    # event counts tell the agent which events the game reports.
+    rule = {
+        "type": "expect_after",
+        "name": "every jump lands",
+        "when": "jump",
+        "expect": "landed",
+        "within_s": 3,
+    }
+    out = tools.check_rules("t1", [rule])
+    assert out["rules"] == ["every jump lands"]
+    assert out["event_counts"].get("respawn", 0) >= 0 and isinstance(out["findings"], list)
+    with pytest.raises(ValueError):
+        tools.check_rules("t1", [{**rule, "when": "../etc"}])
+    with pytest.raises(ValueError):
+        tools.check_rules("t1", [rule] * 101)

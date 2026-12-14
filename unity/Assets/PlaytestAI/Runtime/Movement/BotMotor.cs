@@ -19,6 +19,16 @@ namespace PlaytestAI.Movement
         public float respawnY = -30f;
         public LayerMask groundMask = ~0;
 
+        [Header("Abilities (switched on by the scene's PlaytestActions)")]
+        public bool canDash;
+        public float dashDistance = 5f;
+        public float dashCooldown = 1f;
+        [Tooltip("What stops a dash. Default layer only, which is the PLANTED BUG (wall_clip) of " +
+                 "the mechanics lab: its glass panes are on the TransparentFX layer, missing here, " +
+                 "so a dash goes through them while walking into them is blocked.")]
+        public LayerMask dashBlockers = 1; // Default
+        float _lastDash = float.NegativeInfinity;
+
         Rigidbody _rb;
         CapsuleCollider _capsule;
         Vector2 _move;
@@ -83,6 +93,45 @@ namespace PlaytestAI.Movement
             _jump = jump;
         }
 
+        /// <summary>
+        /// Dash: a short teleport along <paramref name="direction"/> (horizontal), stopped by
+        /// <see cref="dashBlockers"/>. Fast movement abilities are usually done like this, and
+        /// their own collision check is where wall clips come from.
+        /// </summary>
+        public bool Dash(Vector3 direction)
+        {
+            direction.y = 0f;
+            if (!canDash || Time.time - _lastDash < dashCooldown || direction.sqrMagnitude < 0.01f) return false;
+            direction.Normalize();
+            var centre = transform.position + _capsule.center;
+            var distance = DashDistance(centre, direction, _capsule.radius * 0.9f, dashDistance, dashBlockers);
+            var target = transform.position + direction * distance;
+            _rb.position = target;
+            transform.position = target;
+            _lastDash = Time.time;
+            Log("dash");
+            return true;
+        }
+
+        /// <summary>How far a dash goes before a blocker (a sphere cast at body height).</summary>
+        public static float DashDistance(Vector3 centre, Vector3 direction, float radius, float maxDistance,
+            LayerMask blockers)
+        {
+            return Physics.SphereCast(centre, radius, direction, out var hit, maxDistance, blockers,
+                QueryTriggerInteraction.Ignore)
+                ? Mathf.Max(0f, hit.distance - 0.05f)
+                : maxDistance;
+        }
+
+        /// <summary>The interact button: uses the nearest lever, key or door within reach.</summary>
+        public bool Interact()
+        {
+            var target = PlaytestAI.Mechanics.Interactable.Nearest(transform.position);
+            if (target == null) return false;
+            target.Interact(gameObject);
+            return true;
+        }
+
         void FixedUpdate()
         {
             Grounded = CheckGrounded();
@@ -135,14 +184,16 @@ namespace PlaytestAI.Movement
         }
 
         /// <summary>
-        /// Move without logging a respawn (ML-Agents episode resets while training, when no
-        /// telemetry is recorded).
+        /// Move somewhere else on purpose (ML-Agents episode resets). Not a respawn, but logged
+        /// as "teleport" when telemetry records (demonstration runs), so the wall-clip check does
+        /// not take the jump for movement through walls.
         /// </summary>
         public void Teleport(Vector3 position)
         {
             _rb.linearVelocity = Vector3.zero;
             _rb.position = position;
             transform.position = position;
+            Log("teleport");
         }
 
         public void Log(string eventName)

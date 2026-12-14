@@ -24,12 +24,29 @@ def list_runs() -> dict[str, Any]:
 @mcp.tool()
 def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     """Detect bugs in a run: stuck spots, falls through the world, physics anomalies, frame-time
-    hotspots, out-of-bounds escapes and, for runs with screenshots, visual bugs (missing
+    hotspots, out-of-bounds escapes, bots passing through walls, broken mechanics rules (doors,
+    keys; see check_rules) and, for runs with screenshots, visual bugs (missing
     material, holes in rendering, stretched textures) located from the screenshots.
 
     If the level has planted (known) bugs, also returns recall/precision against them.
     """
     return tools.find_bugs(run_id, include_anomalies)
+
+
+@mcp.tool()
+def check_rules(run_id: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
+    """Check rules about the game's mechanics on a run, from the game's own events.
+
+    Read the game's scripts first, then state what they promise as rules. Two kinds:
+    - {"type": "expect_after", "name": "...", "when": "lever_pulled", "expect": "door_opened",
+       "cancelled_by": "door_closed", "within_s": 2}: after `when` on an object, that object
+       must reach `expect` within the time (with `cancelled_by`: be in that state then).
+    - {"type": "counter_change", "name": "...", "counter_events": ["key_picked",
+       "door_unlocked"], "on": "door_unlocked", "change": -1}: events carry a count in their
+       value; on `on` it must change by `change`.
+    Returns violations broken at least twice per object, plus how often each event occurred.
+    """
+    return tools.check_rules(run_id, rules)
 
 
 @mcp.tool()
