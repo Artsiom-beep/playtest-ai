@@ -41,9 +41,12 @@ def render_heatmap(
 ) -> Path:
     above = frames.filter(pl.col("y") > -5)  # ignore bots falling out of the world
     hist, extent = position_histogram(above)
-    fig, ax = plt.subplots(figsize=(7, 6))
+    # The figure follows the level's shape: a long level gets a flat picture.
+    aspect = (extent[3] - extent[2]) / max(extent[1] - extent[0], 1e-6)
+    map_height = 5.5 * min(max(aspect, 0.3), 1.5)  # inches; the map is about 5.5 wide
+    fig, ax = plt.subplots(figsize=(7, map_height + 1.0))
     im = ax.imshow(np.log1p(hist.T), origin="lower", extent=extent, cmap="magma")
-    fig.colorbar(im, ax=ax, label="log(1 + samples)")
+    fig.colorbar(im, ax=ax, label="log(1 + samples)", fraction=0.046 * aspect, pad=0.03)
     for f in findings or []:
         ax.scatter(
             f.position[0], f.position[2], marker=MARKERS[f.kind], s=120, c="cyan", label=f.kind
@@ -53,7 +56,11 @@ def render_heatmap(
         uniq = dict(zip(labels, handles, strict=True))
         # Below the map: inside it, the legend hid findings in the upper right.
         ax.legend(
-            uniq.values(), uniq.keys(), loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3
+            uniq.values(),
+            uniq.keys(),
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.55 / map_height),  # under the axis label
+            ncol=3,
         )
     ax.set_xlabel("x")
     ax.set_ylabel("z")

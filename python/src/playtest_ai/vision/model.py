@@ -23,6 +23,8 @@ from playtest_ai.vision.features import FEATURE_NAMES, cell_features
 from playtest_ai.vision.shots import load_image, load_shots
 
 MODEL_FILE = "visual_classifier.joblib"
+# Released model: trained on vis_train + court_train (arena and courtyard, random visual bugs).
+BUNDLED_MODEL = Path(__file__).parent / "pretrained" / MODEL_FILE
 NONE = "none"
 CLASSES = (NONE, *VISUAL_BUG_KINDS)
 
@@ -133,7 +135,10 @@ def save(model: VisualModel, path: Path | None = None) -> Path:
 
 
 def load(path: Path | None = None) -> VisualModel | None:
-    """The saved model, or None if there is none yet (run `playtest-ai visual-train`).
-    joblib files are pickles: only ever load the project's own data/models/ file."""
-    path = path or model_path()
+    """The model at `path`. Without a path: your own (`playtest-ai visual-train`), else the
+    released one shipped with the package, so a fresh clone can find visual bugs.
+
+    joblib files are pickles, which can run code: only load files you trust (this repo's)."""
+    if path is None:
+        path = model_path() if model_path().is_file() else BUNDLED_MODEL
     return joblib.load(path) if path.is_file() else None

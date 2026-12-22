@@ -12,12 +12,14 @@ The same data trains in-game NPCs through imitation learning and reinforcement l
 
 ## What it does
 
-```text
-You (in Claude): "Run 16 bots on the test arena for 2 minutes and show me the bugs."
-Claude -> run_playtest(bots=16, duration_s=120)      -> Unity Editor enters Play Mode
-Claude -> find_bugs("run_20261212_101500")           -> 4 findings, recall 100% vs planted bugs
-Claude -> make_report("run_20261212_101500")         -> heatmap + HTML report
-```
+![Bots play the arena, then the findings appear on it](docs/img/demo_arena.gif)
+
+*16 random bots on the test arena, then every finding from that 90 s run, drawn where the detectors
+put it: all 8 planted bugs, and one false `missing_material` next to the real one.*
+
+An AI agent runs all of this through MCP: `run_playtest` → `wait_for_run` → `find_bugs` →
+`make_report`. A recorded session with real tool output:
+[docs/demo-session.md](docs/demo-session.md).
 
 | Bug type | How it is detected |
 |---|---|
@@ -159,7 +161,7 @@ cobblestone and grass textures and a warm low sun, and it has no spawn points or
   "stretched" texture only means something against the textures the model knows, and in
   the first courtyard runs 30 000 cobblestone cells (11% of all) were false render holes. The fix is cheap here: random visual bugs
   can be planted in any scene, so 8 runs of the new scene are labelled training data, and the
-  model trained on both levels stays as good on the arena.
+  model trained on both levels stays as good on the arena. That model ships with the package.
 - **What the new level broke, and was fixed.** Its bounding box has an empty corner. Bots
   walked towards targets there and pushed against the wall (they now pick reachable spots).
   Bots thrown by the broken jump pad, or that got over a wall, fell into that corner and were
@@ -175,6 +177,8 @@ places. Details in [docs/ai-workflow.md](docs/ai-workflow.md).
 
 ### Mechanics: levers, doors, keys and a dash
 
+![Bots use levers, keys and doors, then the findings appear](docs/img/demo_mechanics.gif)
+
 Walking bots find holes and walls, but a level with mechanics breaks in other ways: a door
 opens only once, a key is not spent, a dash goes through glass. Three small hooks cover this,
 each one a game could add to its own code. **Game events:** `PlaytestEvents.Log(actor,
@@ -185,14 +189,14 @@ interact, and dash). **Rules** over the events: "a pulled lever opens its door w
 the MCP tool `check_rules`. A separate detector needs no events: a movement step that goes
 through a visible wall from one face to the opposite one is a `wall_clip`.
 
-`MechanicsLab` (built from code) has three rooms, four lever doors and locked doors, three keys
-and glass panes. Three bugs are planted the way they happen in real code: a door that forgets to
+`MechanicsLab` (built from code) has three rooms joined by two lever doors and two locked doors, three
+keys and a glass pane. Three bugs are planted the way they happen in real code: a door that forgets to
 reset its "open" flag, a locked door that does not take the key, and a dash whose collision mask
 misses the glass layer. Each one has a twin without the bug, so findings at the twin are false.
 
-| MechanicsLab, 5 runs on fresh seeds (11–15), 16 bots × 120 s | |
+| MechanicsLab, 5 runs (seeds 11–15), 16 bots × 120 s | |
 |---|---|
-| Recall | **100%** (15 / 15) |
+| Recall | **100%**: all 3 bugs in each of the 5 runs |
 | Mechanics findings (`rule_violation`, `wall_clip`) | 15, all true, none at the twins |
 | Precision, all findings | 70% (false: 8 `stuck` where bots press against walls, 2 `physics_anomaly` from dashes) |
 | *Arena with the same bot changes, 5 runs* | *100% / 93% (was 100% / 70%)* |
@@ -202,7 +206,28 @@ reset their "blocked" timer, so they hopped at the door for 8 s; then they picke
 behind the same wall. Now a blocked bot tries to open the door and turns away. This also took
 the arena's random-bot precision from 70% to 93%. Checking the clip detector on all 155 stored
 runs found NPC episode resets that looked like walking through the pit walls: teleports are now
-logged. The rules and dash were designed on lab seeds 1–3; the table uses seeds 11–15.
+logged.
+
+**What this does not show.** The lab's three bugs are always in the same places, and the two
+default rules were written for this lab. New seeds change what the bots do, not the bugs, so this
+is 3 bugs found reliably, not 15 different ones. It proves that the pipeline works, not how well
+it would do on an unknown game. (The courtyard test above is stronger: its bugs move with the seed.)
+
+## Limitations
+
+- **Only tested on its own levels.** Arena, courtyard and mechanics lab were all built for this
+  project, by the same agents that wrote the detectors. It has not run on someone else's game.
+- **Mechanics need hooks.** Rules only see what the game reports with `PlaytestEvents.Log`, and
+  bots can only use actions that go through `BotMotor` and `Interactable`.
+- **Bots walk straight at their targets.** There is no path finding, so in levels with many walls
+  `stuck` still gives false findings (8 in 5 mechanics lab runs).
+- **A dash looks like a physics glitch** to the anomaly detector (2 false findings in the same runs).
+- **The visual model knows two art styles.** A new one needs its own training runs
+  (`visual-train`, see Quick start).
+- **A seed is not a replay.** Physics at time scale 5 varies between runs, so compare builds over
+  several seeds, not one.
+- **Unity tests run locally only.** CI covers the Python side; Unity needs a license on the runner.
+- Developed on Windows with Unity 6000.3; other platforms are untested on the Unity side.
 
 ## Architecture
 
@@ -260,7 +285,7 @@ uv run playtest-ai benchmark mybench --seeds 5                                  
 # Visual bug classifier: training runs with random visual bugs, then held-out runs of the level
 uv run playtest-ai benchmark vis_train --seeds 8 --first-seed 101 --bots 8 --screenshots --visual-bugs random
 uv run playtest-ai benchmark vis_test --seeds 5 --screenshots
-uv run playtest-ai visual-train vis_train --test-prefix vis_test                  # -> data/models/
+uv run playtest-ai visual-train vis_train --test-prefix vis_test                  # -> data/models/, replaces the bundled model
 # Any scene of the project, with injected bugs (mutation testing), e.g. the second test level
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.CourtyardBuilder.Build
 uv run playtest-ai benchmark court --scene Courtyard --inject-bugs 1 --seeds 5 --screenshots --visual-bugs random
@@ -301,7 +326,7 @@ The model is still below its teacher.
 - [x] **Phase 6: regression.** `regress` CLI / `compare_builds` MCP tool: persistent new and fixed findings between run sets, `--fail-on-new` for CI
 - [x] **Phase 7: visual bugs.** Screenshots + per-cell ray geometry, gradient-boosted cell classifier trained on randomly placed bugs; 15/15 held-out planted visual bugs, 0 false visual findings
 - [x] **Phase 8: any scene.** `scene` + `inject_bugs`: automatic session, spawns and play area from geometry, runtime bug injection; second level built from code; 89% recall / 75% precision on fresh courtyard seeds
-- [x] **Phase 9: mechanics.** Game events + rules (`check_rules`), bot actions (interact, dash), wall-clip detector, `MechanicsLab` with 3 planted mechanics bugs: 15/15 on fresh seeds, no false mechanics findings
+- [x] **Phase 9: mechanics.** Game events + rules (`check_rules`), bot actions (interact, dash), wall-clip detector, `MechanicsLab` with 3 planted mechanics bugs: all 3 found in 5 of 5 runs, no false mechanics findings
 - [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

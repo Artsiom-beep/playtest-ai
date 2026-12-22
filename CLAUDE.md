@@ -17,7 +17,8 @@ this to AI agents. The same data trains NPCs (ML-Agents: BC + GAIL, then PPO).
 - `unity/Assets/PlaytestAI/Tests/EditMode`: NUnit tests
 - `python/src/playtest_ai`: `telemetry` (schema + loader), `analysis` (detectors), `vision` (screenshots, cell features, visual classifier), `evaluation`, `reports`, `bridge`, `mcp_server`
 - `python/training`: separate uv env + ML-Agents YAML configs (mlagents pins old deps; never merge into the main env)
-- `docs/`: keep in sync with code
+- `python/src/playtest_ai/vision/pretrained`: the released visual model (used when `data/models/` has none); after retraining for a release, copy the new file there
+- `docs/`: keep in sync with code; `docs/img/*.gif` come from `python/scripts/make_demo_gif.py`
 
 ## Commands
 ```powershell
