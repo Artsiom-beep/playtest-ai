@@ -27,6 +27,8 @@ def test_server_registers_all_tools() -> None:
         "npc_quality",
         "compare_builds",
         "check_rules",
+        "get_knowledge",
+        "save_knowledge",
     }
 
 
@@ -52,6 +54,7 @@ def test_run_playtest_passes_every_argument_on(monkeypatch: pytest.MonkeyPatch) 
         "screenshots": True,
         "scene": "MechanicsLab",
         "inject_bugs": 2,
+        "use_knowledge": False,
     }
     (tool,) = [t for t in asyncio.run(mcp.list_tools()) if t.name == "run_playtest"]
     assert set(tool.input_schema["properties"]) == set(given)

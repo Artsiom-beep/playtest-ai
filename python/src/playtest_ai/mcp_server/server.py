@@ -80,6 +80,41 @@ def check_rules(run_id: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 @tool
+def get_knowledge(scene: str = "") -> dict[str, Any]:
+    """What is known about a scene's mechanics ("" = the test arena): goals for the bots, rules,
+    which of them recorded runs have tested, and `stale_files` (scripts changed since: read them
+    again and save the knowledge again). Call this before testing a scene. If nothing is saved
+    yet, read the game's scripts and call save_knowledge: bots then use the mechanics on purpose
+    instead of by accident."""
+    return tools.get_knowledge(scene)
+
+
+@tool
+def save_knowledge(
+    scene: str,
+    goals: list[dict[str, Any]],
+    rules: list[dict[str, Any]],
+    sources: list[str],
+    notes: str = "",
+) -> dict[str, Any]:
+    """Save what you learned from the game's scripts about one scene (replaces what was saved).
+
+    goals: what a player does, [{"name": "feed_brazier", "steps": [{"go_to": "EmberSource"},
+        {"go_to": "Brazier"}]}]. `go_to` is a script's class name, an object's name or its
+        start ("Ember_*"). Early steps use a near object, the last step any object of that kind,
+        so every one gets tested. Optional per step: "interact": true (press the interact
+        button), "stay_s": 3 (wait there), "until_event": "brazier_fed" (counts only when the
+        game logs this event for the bot; use it on the last step wherever there is one).
+        Cover every mechanic, also short ones (one step).
+    rules: what the scripts promise, as in check_rules. find_bugs then checks them on every run.
+    sources: the files you read ("Assets/Game/Brazier.cs"), to notice later changes.
+    Describe how the game is meant to be played, not where you suspect a bug: half of the bots
+    follow the goals, the rest explore freely.
+    """
+    return tools.save_knowledge(scene, goals, rules, sources, notes)
+
+
+@tool
 def make_report(run_id: str) -> dict[str, Any]:
     """Render a heatmap PNG and a self-contained HTML report for a run; returns file paths."""
     return tools.make_report(run_id)
@@ -113,6 +148,7 @@ def run_playtest(
     screenshots: bool = False,
     scene: str = "",
     inject_bugs: int = 0,
+    use_knowledge: bool = True,
 ) -> dict[str, Any]:
     """Start a playtest in the open Unity Editor (Play Mode) with N bots for duration_s seconds.
 
@@ -131,6 +167,9 @@ def run_playtest(
         empty = the test arena.
     inject_bugs: plant 0-5 random gameplay bugs of each kind, to measure how well the detectors
         do on a scene without known bugs.
+    use_knowledge: half of the random walkers follow the scene's saved goals, least tested ones
+        first (get_knowledge). False = all wander; also needed to repeat a seed exactly, because
+        what counts as least tested changes with every run.
     Returns the run_id; then call wait_for_run(run_id) and find_bugs(run_id).
     """
     return tools.run_playtest(
@@ -144,6 +183,7 @@ def run_playtest(
         screenshots=screenshots,
         scene=scene,
         inject_bugs=inject_bugs,
+        use_knowledge=use_knowledge,
     )
 
 

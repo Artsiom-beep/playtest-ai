@@ -29,7 +29,8 @@ examples/*/[Tt]emp/
 examples/*/[Oo]bj/
 examples/*/[Ll]ogs/
 examples/*/[Uu]ser[Ss]ettings/
-examples/*/PlaytestData/
+examples/*/PlaytestData/*
+!examples/*/PlaytestData/knowledge/
 examples/*/*.csproj
 examples/*/*.sln
 examples/*/*.slnx
@@ -48,7 +49,8 @@ __pycache__/
 dist/
 
 # --- Generated data ---
-data/
+data/*
+!data/knowledge/
 results/
 *.onnx
 # Trained policies the Unity project uses are small and versioned on purpose.

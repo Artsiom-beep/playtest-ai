@@ -71,6 +71,31 @@ Quality on fresh seeds 41–45 (5 runs each, 16 bots × 120 s): arena 98% recall
 MechanicsLab 100% / 75%, Courtyard with injected bugs 86% / 84%. At ×5 on seeds 31–35 the last
 two were 100% / 70% and 85% / 92%. A game with heavy frames gains less.
 
+### Knowledge base per project
+
+Bots that wander find holes and invisible walls within a minute, but use mechanics by accident:
+"carry an ember to a brazier" needs two right steps in a row. Every game has its own mechanics, so
+the agent reads the game's scripts once and saves what players do (`save_knowledge`): goals such
+as `EmberSource → Brazier`, the rules the scripts promise, and the files it read. From then on:
+
+- half of the bots follow the goals, the least tested ones first; the other half still wanders;
+- `find_bugs` checks the rules on every run and lists the ones no bot tested;
+- when a script or the scene changes, the agent is told that the knowledge is stale.
+
+Goals name kinds of objects, never positions. Ember Keeper, seeds 91–100 (not used while building
+this), 16 bots, runs with the bug found, wandering → with knowledge:
+
+| Found within (game time) | 60 s | 120 s | 180 s | 240 s |
+|---|---|---|---|---|
+| Mean of 7 bugs, all bots wander | 4.5 | 5.3 | 5.8 | 6.3 |
+| Mean of 7 bugs, **with knowledge** | 4.8 | **6.2** | **6.8** | **6.9** |
+| Brazier that needs 2 embers | 0 → 0 | 1 → 4 | 4 → **10** | 6 → **10** of 10 |
+| Vault that shuts the player in | 3 → 6 | 5 → **10** | 5 → **10** | 7 → **10** of 10 |
+| Bridge plank without a collider | 9 → 6 | 10 → 8 | 10 → 8 | 10 → 9 of 10 |
+
+The price is in the last row: fewer wandering bots find some geometry bugs later. The goals were
+written by the same agents that built the game, so on an unknown game expect a smaller gain.
+
 **The tool found real bugs nobody planted.** After the friction fix, most remaining "false"
 `stuck` findings clustered under the floating platforms and the raised end of the ramp: bot
 capsules wedged their heads under slab edges. Those were genuine level-design bugs. The level was
@@ -266,8 +291,8 @@ game: [docs/your-own-game.md](docs/your-own-game.md).
 
 - **Never tested on someone else's game.** Ember Keeper is a separate project, but the same agents
   wrote it, the detectors and the bug list.
-- **Bots do not play to win.** They use mechanics by accident, so rarely used ones are rarely
-  tested (the brazier above). `check_rules` reports how often each rule was tested.
+- **Bots do not play to win.** They follow single goals from the knowledge base; without one they
+  use mechanics by accident. `find_bugs` lists the rules no bot tested.
 - **Mechanics need hooks.** Rules only see what the game reports with `PlaytestEvents.Log`, and
   bots can only use actions that go through `BotMotor` and `Interactable`.
 - **Bots walk straight at their targets.** There is no path finding, so in levels with many walls
@@ -380,6 +405,7 @@ The model is still below its teacher.
 - [x] **Phase 9: mechanics.** Game events + rules (`check_rules`), bot actions (interact, dash), wall-clip detector, `MechanicsLab` with 3 planted mechanics bugs: all 3 found in 5 of 5 runs, no false mechanics findings
 - [x] **Phase 10: a separate game.** PlaytestAI as a package in another Unity project, driven over MCP: all 8 bugs found, 7.1 of 8 per run
 - [x] **Phase 11: speed.** As-fast-as-possible runs (default), cached screenshot features: 4 minutes of game time in 5 s instead of 48 s, same bugs found, and the same seed repeats the run exactly
+- [x] **Phase 12: knowledge base.** Goals and rules per scene, written by the agent from the game's scripts; mechanics bugs found in 10 of 10 runs instead of 6–7
 - [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

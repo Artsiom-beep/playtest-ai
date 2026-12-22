@@ -2,6 +2,7 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using PlaytestAI.Bots;
 using PlaytestAI.Session;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -110,6 +111,30 @@ namespace PlaytestAI.Tests
             var a = Moves(runs[0]);
             Assert.That(a.Length, Is.GreaterThanOrEqualTo(8 * 599));
             CollectionAssert.AreEqual(a.Take(8 * 30), Moves(runs[1]).Take(8 * 30));
+        }
+
+        [UnityTest, Timeout(120000)]
+        public IEnumerator Goals_AreFollowedByHalfOfTheBots()
+        {
+            string[] lines = null;
+            var goal = new PlaytestGoal { name = "open_with_key" };
+            goal.steps.Add(new GoalStep { go_to = "KeyPickup" });
+            goal.steps.Add(new GoalStep { go_to = "LockedDoor", interact = true, until_event = "door_unlocked" });
+            var missing = new PlaytestGoal { name = "no_such_thing", weight = 0.2f };
+            missing.steps.Add(new GoalStep { go_to = "Dragon" });
+            var req = new PlaytestRequest { run_id = "playmode_goals", bots = 8, duration_s = 120f, bot_type = "random" };
+            req.goals.Add(goal);
+            req.goals.Add(missing);
+            yield return Run(req, l => lines = l, "MechanicsLab", speed: 0f);
+
+            var done = lines.Where(l => l.Contains("\"goal_done\"")).ToArray();
+            Assert.That(done.Length, Is.GreaterThanOrEqualTo(1), "goals finished");
+            Assert.IsTrue(done.All(l => l.Contains("\"subject\":\"open_with_key\"")));
+            Assert.IsTrue(lines.Any(l => l.Contains("\"goal_dropped\"") && l.Contains("no_such_thing")));
+            // Counted only when the game says so: as many unlocked doors by goal bots or more.
+            Assert.That(lines.Count(l => l.Contains("\"door_unlocked\"")), Is.GreaterThanOrEqualTo(done.Length));
+            foreach (var l in done) // bots 1, 3, 5, 7
+                StringAssert.IsMatch("\"bot_id\":\"bot_0[1357]\"", l);
         }
 
         static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines, string scene = "TestArena",

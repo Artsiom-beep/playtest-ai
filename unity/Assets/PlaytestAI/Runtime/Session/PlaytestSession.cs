@@ -61,6 +61,8 @@ namespace PlaytestAI.Session
         public string data_dir = "";
         /// <summary>Mutation testing: random gameplay bugs of each kind to plant (BugInjector).</summary>
         public int inject_bugs;
+        /// <summary>What players do in this scene; every second walker follows these goals.</summary>
+        public List<PlaytestGoal> goals = new List<PlaytestGoal>();
     }
 
     /// <summary>
@@ -100,6 +102,7 @@ namespace PlaytestAI.Session
         // Scene without spawn points: walk targets, all walkable floor, bugs included (bots must
         // not avoid what they are testing; spawns do keep away from bugs).
         List<Vector3> _walkTargets;
+        readonly Dictionary<Transform, int> _goalVisits = new Dictionary<Transform, int>();
 
         void Awake() => Current = this;
 
@@ -267,6 +270,12 @@ namespace PlaytestAI.Session
                 walker.arena = new Bounds(new Vector3(centre.x, 0f, centre.y), new Vector3(size.x, 10f, size.y));
                 if (_walkTargets != null) walker.targets = _walkTargets; // walk only to reachable floor
                 walker.useInteractables = actions != null && actions.interact;
+                // Only half: goals lead to what the agent thought of, wandering to the rest.
+                if (i % 2 == 1)
+                {
+                    walker.goals = Request.goals;
+                    walker.goalVisits = _goalVisits;
+                }
             }
             if (Request.training && bot.TryGetComponent<Agent>(out var agent)) agent.MaxStep = trainingEpisodeSteps;
             TelemetryRecorder.Instance?.Register(motor);

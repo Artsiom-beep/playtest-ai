@@ -32,7 +32,7 @@ written to `<your project>/PlaytestData`. Tell the MCP server to read them from 
 }
 ```
 
-Add `PlaytestData/` and `Assets/ML-Agents/` to your `.gitignore`: the second one is written by
+Add `PlaytestData/*`, `!PlaytestData/knowledge/` and `Assets/ML-Agents/` to your `.gitignore`: the last one is written by
 ML-Agents during runs and contains local paths.
 
 If the two folders differ, `run_playtest` is refused with a message that names the right one.
@@ -64,8 +64,37 @@ One line per mechanic. The agent reads your scripts and passes rules to `check_r
 | `value_range` | a value stays within limits | health never above 100 |
 
 Look at `checks` in the answer: it says how often each rule was tested per object. An object that is
-missing there was never used by a bot, so nothing is proven about it. Bots do not know your goals
-and use mechanics by accident: give them time (240 s of game time worked better than 120 s).
+missing there was never used by a bot, so nothing is proven about it.
+
+### Save it as the scene's knowledge
+
+Bots do not know your game and use mechanics by accident. Ask your agent to read the scripts once
+and call `save_knowledge`:
+
+```json
+{
+  "scene": "EmberLevel",
+  "goals": [
+    {"name": "feed_brazier", "steps": [
+      {"go_to": "EmberSource"},
+      {"go_to": "Brazier", "until_event": "brazier_fed"}
+    ]}
+  ],
+  "rules": [{"type": "value_range", "name": "health stays within 0..100", "events": ["keeper_healed"], "max": 100}],
+  "sources": ["Assets/Game/Scripts/Brazier.cs"]
+}
+```
+
+- `go_to`: a script's class name, an object's name, or its start (`Ember_*`). Never a position.
+- `until_event`: the step counts only if the game logs this event for the bot. Without it, "done"
+  only means "was there".
+- Optional: `interact` (press the interact button), `stay_s` (wait there).
+
+Half of the bots follow the goals, least tested first; the others keep wandering. `find_bugs`
+checks the rules on every run. `get_knowledge` shows what runs have tested since, and
+`stale_files` when scripts changed. The file is `PlaytestData/knowledge/<scene>.json`: commit it
+(ignore `PlaytestData/*` but not `PlaytestData/knowledge/`). A full example:
+[EmberLevel.json](../examples/EmberKeeper/PlaytestData/knowledge/EmberLevel.json).
 
 ## 5. Screenshots: calibrate first
 
@@ -96,6 +125,9 @@ Ember Keeper, ten runs of 240 s (details and caveats in the [README](../README.m
 | Bridge plank without a collider, over lava | `fall_through` | 9 of 10 |
 | Vault gate that shuts the player in | `stuck` | 8 of 10 |
 | Brazier that needs 2 embers instead of 1 | rule `expect_after` | 4 of 10 |
+
+With saved knowledge (seeds 91–100) the brazier and the vault were found in 10 of 10 runs instead
+of 6 and 7; see the [README](../README.md#knowledge-base-per-project).
 
 Integration took two lines (section 3) and seven `PlaytestEvents.Log` calls. Not covered: whether the
 game can be won, UI, sound, multiplayer, or controls, since bots do not use your player controller.

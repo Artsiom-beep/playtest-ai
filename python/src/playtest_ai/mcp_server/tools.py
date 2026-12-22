@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from playtest_ai import knowledge
 from playtest_ai.analysis import find_all
 from playtest_ai.analysis.coverage import coverage
 from playtest_ai.analysis.findings import Finding
@@ -60,6 +61,9 @@ def _analyse(
     against: visual planted bugs only count when screenshots were actually analysed."""
     run = load_run(folder)
     findings = find_all(run, include_anomalies=include_anomalies)
+    known = knowledge.load(run.meta.scene) if run.meta.scene else None
+    if known and known.rules:  # the level's own rules, next to the built-in ones
+        findings += check_mechanics(run.frames, run.events, parse_rules(known.rules))
     if not has_shots(folder):
         status = "no screenshots"
     elif (model := vision_model.load()) is None:
@@ -81,9 +85,51 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
         "coverage": coverage(run.frames, play_area=run.meta.play_area, kill_y=run.meta.kill_y),
         "visual": {"status": visual},
     }
+    if known := knowledge.load(run.meta.scene) if run.meta.scene else None:
+        checks = rule_checks(run.frames, run.events, parse_rules(known.rules))
+        # A rule no bot tested is unproven, not passed.
+        result["untested_rules"] = [c["rule"] for c in checks if not c["checked"]]
+        if stale := knowledge.stale_files(known):
+            result["knowledge_stale"] = stale
     if bugs:
         result["evaluation"] = evaluate(findings, bugs).model_dump()
     return result
+
+
+def get_knowledge(scene: str = "") -> dict[str, Any]:
+    """What is known about a scene's mechanics, what runs have tested of it, and what is stale."""
+    known = knowledge.load(scene)
+    if known is None:
+        return {
+            "scene": knowledge.scene_key(scene),
+            "exists": False,
+            "project_dir": str(knowledge.project_dir()),
+            "next_step": "Read the scene's scripts, then call save_knowledge with goals and rules.",
+        }
+    return {
+        "exists": True,
+        **known.model_dump(exclude={"sources", "saved_at"}),
+        "sources": sorted(known.sources),
+        "stale_files": knowledge.stale_files(known),
+        "progress": knowledge.progress(known),
+    }
+
+
+def save_knowledge(
+    scene: str,
+    goals: list[dict[str, Any]],
+    rules: list[dict[str, Any]],
+    sources: list[str],
+    notes: str = "",
+) -> dict[str, Any]:
+    """Create or replace a scene's knowledge (see knowledge.py)."""
+    known = knowledge.save(scene, goals, rules, sources, notes)
+    return {
+        "scene": known.scene,
+        "goals": [g.name for g in known.goals],
+        "rules": [r["name"] for r in known.rules],
+        "watched_files": len(known.sources),
+    }
 
 
 MAX_RULES = 100
@@ -165,6 +211,7 @@ def run_playtest(
     visual_bugs: str = "planted",
     scene: str = "",
     inject_bugs: int = 0,
+    use_knowledge: bool = True,
 ) -> dict[str, Any]:
     """Ask the open Unity Editor to start a playtest. Telemetry appears in runs/<run_id>/.
 
@@ -176,6 +223,7 @@ def run_playtest(
     inject_bugs: plant this many random gameplay bugs of each kind (invisible wall, collider
         hole, jump pad with a force typo, lag zone) at random walkable spots: mutation testing,
         which measures the detectors on a scene that has no bugs planted by hand.
+    use_knowledge: half of the walkers follow the goals saved for the scene (save_knowledge).
     """
     if visual_bugs not in VISUAL_BUG_MODES:
         raise ValueError(f"visual_bugs must be one of {VISUAL_BUG_MODES}")
@@ -195,6 +243,9 @@ def run_playtest(
         raise ValueError("seed must be between 0 and 1000000")
     if record_demos and bot_type != "npc_teacher":
         raise ValueError("record_demos needs bot_type 'npc_teacher'")
+    # Not for NPC runs: their leaders' paths are part of what npc_quality compares.
+    use_knowledge = use_knowledge and bot_type in ("random", "mixed")
+    known = knowledge.load(scene) if use_knowledge else None
     run_id = _check_run_id(run_id or datetime.now(timezone.utc).strftime("run_%Y%m%d_%H%M%S"))
     # A rerun with the same id (benchmarks) must not look complete before Unity has written it.
     (run_path(run_id) / COMPLETE_MARKER).unlink(missing_ok=True)
@@ -210,10 +261,17 @@ def run_playtest(
         visual_bugs,
         scene,
         inject_bugs,
+        knowledge.goals_for_run(known) if known else [],
     )
+    if known:
+        stale = knowledge.stale_files(known)
+        used = f"stale, update it: {', '.join(stale[:10])}" if stale else "used"
+    else:
+        used = "off" if not use_knowledge else "none for this scene: see get_knowledge"
     return {
         "run_id": run_id,
         "unity": reply,
+        "knowledge": used,
         # Fast runs take what the machine needs, usually a few seconds.
         "expected_wall_time_s": round(duration_s / time_scale, 1) if time_scale else None,
     }

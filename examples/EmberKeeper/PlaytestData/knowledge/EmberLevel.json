@@ -1,0 +1,155 @@
+{
+ "scene": "EmberLevel",
+ "goals": [
+  {
+   "name": "take_ember",
+   "steps": [
+    {
+     "go_to": "EmberSource",
+     "interact": false,
+     "stay_s": 0.0,
+     "until_event": "ember_taken"
+    }
+   ]
+  },
+  {
+   "name": "feed_brazier",
+   "steps": [
+    {
+     "go_to": "EmberSource",
+     "interact": false,
+     "stay_s": 0.0,
+     "until_event": ""
+    },
+    {
+     "go_to": "Brazier",
+     "interact": false,
+     "stay_s": 0.0,
+     "until_event": "brazier_fed"
+    }
+   ]
+  },
+  {
+   "name": "heal",
+   "steps": [
+    {
+     "go_to": "HealingSpring",
+     "interact": false,
+     "stay_s": 3.0,
+     "until_event": "keeper_healed"
+    }
+   ]
+  },
+  {
+   "name": "use_portal",
+   "steps": [
+    {
+     "go_to": "Portal",
+     "interact": false,
+     "stay_s": 0.0,
+     "until_event": "teleport"
+    }
+   ]
+  },
+  {
+   "name": "ride_ferry",
+   "steps": [
+    {
+     "go_to": "Ferry",
+     "interact": false,
+     "stay_s": 3.0,
+     "until_event": ""
+    }
+   ]
+  },
+  {
+   "name": "enter_vault",
+   "steps": [
+    {
+     "go_to": "EmberSource",
+     "interact": false,
+     "stay_s": 0.0,
+     "until_event": ""
+    },
+    {
+     "go_to": "Brazier_NE",
+     "interact": false,
+     "stay_s": 0.0,
+     "until_event": ""
+    },
+    {
+     "go_to": "Vault_Gate",
+     "interact": false,
+     "stay_s": 0.0,
+     "until_event": ""
+    },
+    {
+     "go_to": "Vault_Altar",
+     "interact": false,
+     "stay_s": 2.0,
+     "until_event": ""
+    }
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "type": "expect_after",
+   "name": "a fed brazier burns",
+   "when": "brazier_fed",
+   "expect": "brazier_lit",
+   "cancelled_by": "brazier_out",
+   "within_s": 0.5
+  },
+  {
+   "type": "counter_change",
+   "name": "taking an ember gives one",
+   "counter_events": [
+    "ember_taken",
+    "brazier_fed"
+   ],
+   "on": "ember_taken",
+   "change": 1,
+   "reset_on": [
+    "keeper_died"
+   ]
+  },
+  {
+   "type": "counter_change",
+   "name": "feeding a brazier costs one ember",
+   "counter_events": [
+    "ember_taken",
+    "brazier_fed"
+   ],
+   "on": "brazier_fed",
+   "change": -1,
+   "reset_on": [
+    "keeper_died"
+   ]
+  },
+  {
+   "type": "value_range",
+   "name": "health stays within 0..100",
+   "events": [
+    "keeper_healed",
+    "keeper_burned"
+   ],
+   "max": 100
+  }
+ ],
+ "notes": "Embers are lost on death (lava). Brazier_NE opens the vault gate while it burns (45 s).",
+ "sources": {
+  "Assets/Game/Scenes/EmberLevel.unity": "a5585f65f7fc2471128f4876cead22ca88b94bd772f59b9abf969c53010e848d",
+  "Assets/Game/Scripts/Brazier.cs": "6b9659c2b6bef4d6622d79c4fceea83b21488b767053ecf8ed0e3e039408d179",
+  "Assets/Game/Scripts/EmberSource.cs": "f54f4cfc0f2eaab3131881ec77ccfb463ec3a865ab119d41a6a5083120e70ad4",
+  "Assets/Game/Scripts/Ferry.cs": "0e4046331bd48603c5766ae0b9498ab534a24a439ad8c86535bda22cb3164095",
+  "Assets/Game/Scripts/Gate.cs": "fab5e7730c27dc6aa198b47e70b5f922447e30b26c58af1e0dc8d28a016571f8",
+  "Assets/Game/Scripts/HealingSpring.cs": "704c260b0a7795a0995238751eff473c965b4d9e959bde3911fa5666e6308fbd",
+  "Assets/Game/Scripts/Hud.cs": "866498586fa2c5aac248bb2a6a3e286e6f38c5ad374185ec49213bc6baa3c245",
+  "Assets/Game/Scripts/Keeper.cs": "f3d438d1f7eb6d3e6436b6a9e0fa29163a2708344125439232c9bbe4c00e8ca1",
+  "Assets/Game/Scripts/Lava.cs": "08be89f5be8e36ee24ae4cf6bd282f578b6509db7a2320bb78585f688f4aa190",
+  "Assets/Game/Scripts/PlayerInput.cs": "f1e749829d959f2969b888b0e22822e1cb1aa36e56c9ecaa989b980aabddd8da",
+  "Assets/Game/Scripts/Portal.cs": "aa34a5336c600b62178a726debe459b2082e632b3c115e4dbfdf8c7dabd2787b"
+ },
+ "saved_at": 1797936689.461262
+}

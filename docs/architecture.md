@@ -93,6 +93,8 @@ default) runs as fast as the machine can: `Time.captureDeltaTime` is one physics
 frame is exactly one step and the same seed repeats the run (checked on the arena and Ember
 Keeper). With a fixed speed (0.1-10) the number of physics steps per frame depends on real time,
 so a seed is not a replay. `fps` in the telemetry is wall-clock time either way.
+Runs with saved knowledge weigh the least tested goals, which changes from run to run; to repeat
+such a run exactly, start it without (`use_knowledge` false).
 Compare benchmarks over 5 seeds, not single runs. A run is complete when `run_complete.json`
 appears next to the telemetry.
 

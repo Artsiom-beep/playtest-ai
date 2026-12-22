@@ -38,6 +38,16 @@ namespace PlaytestAI.Bots
         [Tooltip("Dashes per second while walking (and always when blocked), if the motor can dash.")]
         public float dashChancePerSecond = 0.25f;
 
+        /// <summary>Optional: what players do in this game. Between two goals the bot still goes to
+        /// one random place, and it takes a detour when something is in the way.</summary>
+        public System.Collections.Generic.IReadOnlyList<PlaytestGoal> goals;
+        /// <summary>Shared by the goal bots of a run (see <see cref="GoalPlan"/>).</summary>
+        public System.Collections.Generic.Dictionary<Transform, int> goalVisits =
+            new System.Collections.Generic.Dictionary<Transform, int>();
+        const float DetourSeconds = 2.5f;
+
+        GoalPlan _plan;
+        bool _wander = true, _onGoal;
         PlaytestAI.Mechanics.Interactable _targetObject;
 
         BotMotor _motor;
@@ -57,17 +67,20 @@ namespace PlaytestAI.Bots
         void OnDestroy()
         {
             if (_motor != null) _motor.Respawned -= OnRespawned;
+            _plan?.Dispose();
         }
 
         void Start()
         {
             // Seed is assigned by PlaytestSession after Instantiate, so create the RNG here.
             _rng = new System.Random(seed != 0 ? seed : GetInstanceID());
+            if (goals != null && goals.Count > 0) _plan = new GoalPlan(goals, _rng, gameObject, goalVisits);
             OnRespawned();
         }
 
         void OnRespawned()
         {
+            _plan?.Reset();
             _anchor = transform.position;
             _anchorSince = Time.time;
             _blockedFor = 0f;
@@ -82,6 +95,18 @@ namespace PlaytestAI.Bots
         /// </summary>
         void PickTarget(Vector3? blockedDirection = null)
         {
+            // Goal bots: goals and random places take turns; blocked = a random place first.
+            if (_plan != null && blockedDirection == null && !_wander && _plan.Begin())
+            {
+                _wander = true;
+                _targetObject = null;
+                _targetSetAt = Time.time;
+                _blockedFor = 0f;
+                _onGoal = true;
+                return;
+            }
+            _onGoal = false;
+            _wander = false;
             const int tries = 6;
             for (var i = 0; i < tries; i++)
             {
@@ -138,6 +163,18 @@ namespace PlaytestAI.Bots
                 return;
             }
 
+            if (_onGoal)
+            {
+                if (_plan.Tick(pos, () => _motor.Interact()))
+                {
+                    _blockedFor = 0f;
+                    _motor.SetInput(Vector2.zero, false);
+                    return;
+                }
+                if (_plan.Target != null) _target = _plan.Target.position;
+                else PickTarget(); // finished or given up
+            }
+
             var to = _target - pos;
             to.y = 0f;
             if (_targetObject != null && Vector3.Distance(pos, _targetObject.transform.position) <
@@ -148,7 +185,9 @@ namespace PlaytestAI.Bots
                 to = _target - pos;
                 to.y = 0f;
             }
-            if (to.magnitude < 0.75f || Time.time - _targetSetAt > retargetAfterSeconds) PickTarget();
+            // A detour from an unfinished goal is short.
+            var patience = _plan?.Target != null ? DetourSeconds : retargetAfterSeconds;
+            if (!_onGoal && (to.magnitude < 0.75f || Time.time - _targetSetAt > patience)) PickTarget();
 
             var v = _motor.Velocity;
             var horizontalSpeed = new Vector2(v.x, v.z).magnitude;

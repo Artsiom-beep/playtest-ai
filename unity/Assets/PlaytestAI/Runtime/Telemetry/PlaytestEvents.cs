@@ -14,6 +14,10 @@ namespace PlaytestAI.Telemetry
         /// <summary>Bot id used for events not caused by a character (a door closing on a timer).</summary>
         public const string World = "world";
 
+        /// <summary>Raised for every logged event of a character (actor, name): goal bots wait for
+        /// what the game says happened.</summary>
+        internal static event System.Action<GameObject, string> Logged;
+
         /// <summary>Tell the playtest that the game itself moved a character (portal, checkpoint).
         /// Without it the jump looks like walking through the walls in between.</summary>
         public static void Teleported(GameObject actor) => Log(actor, "teleport");
@@ -28,6 +32,7 @@ namespace PlaytestAI.Telemetry
             if (recorder == null || !recorder.IsRecording) return;
             var source = actor != null ? actor.GetComponentInParent<ITelemetrySource>() : null;
             recorder.LogEvent(source != null ? source.BotId : World, name, subject, value);
+            if (actor != null) Logged?.Invoke(actor, name);
         }
     }
 }

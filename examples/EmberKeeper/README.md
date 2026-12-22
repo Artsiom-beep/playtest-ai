@@ -11,6 +11,8 @@ It is a normal Unity 6.3 project. The only link to PlaytestAI is one line in
 - **Bugs:** it has eight, on purpose. [BUGS.md](BUGS.md) has the list with the predictions written
   before the first playtest, and the results.
 - **Rules:** [rules.json](rules.json) is what an agent passes to `check_rules` for this game.
+- **Knowledge:** [EmberLevel.json](PlaytestData/knowledge/EmberLevel.json) is what an agent saves with
+  `save_knowledge`: goals for the bots and the same rules. Runs use it automatically.
 - **Level:** built by `EmberLevelBuilder` (menu Ember Keeper > Build Level). Change the builder, not
   the scene.
 
