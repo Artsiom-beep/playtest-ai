@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -85,3 +88,16 @@ def test_someone_elses_run_is_a_conflict_and_a_closed_editor_fails_at_once(monke
     with pytest.raises(UnityBridgeUnreachable):
         _client(closed).start_playtest("r", 4, 10)
     assert len(calls) == 1
+
+
+def test_unity_is_told_where_runs_are_read_from(data_dir: Path) -> None:
+    # A game outside this repository records into its own folder; without this check the client
+    # would wait forever for a run that is written somewhere else.
+    bodies = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(r.content))
+        return httpx.Response(202, json={"accepted": True, "run_id": "r"})
+
+    _client(handler).start_playtest("r", 4, 10)
+    assert Path(bodies[0]["data_dir"]) == data_dir.resolve()

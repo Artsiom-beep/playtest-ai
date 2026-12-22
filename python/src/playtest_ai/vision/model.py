@@ -39,8 +39,10 @@ class VisualModel:
     def predict_proba(self, x: np.ndarray) -> np.ndarray:
         """(n, len(classes)) probabilities in the order of `classes`."""
         p = self.classifier.predict_proba(x)
-        order = [list(self.classifier.classes_).index(c) for c in self.classes]
-        return p[:, order]
+        out = np.zeros((len(p), len(self.classes)))
+        for i, c in enumerate(self.classifier.classes_):  # a kind absent in training stays at 0
+            out[:, self.classes.index(c)] = p[:, i]
+        return out
 
 
 def model_path() -> Path:

@@ -79,6 +79,9 @@ namespace PlaytestAI.BugInjection
         public static List<VisualBug> SpawnRandom(System.Random rng, int perKind, Transform parent)
         {
             foreach (var old in Object.FindObjectsByType<VisualBug>(FindObjectsSortMode.None)) old.Remove();
+            // A game's own magenta objects are not labelled: the model would learn that they are fine.
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                if (r.enabled && r.sharedMaterial == null) r.enabled = false;
 
             var tiles = LevelGeometry.FloorPieces();
             LevelGeometry.Shuffle(tiles, rng);
@@ -117,10 +120,10 @@ namespace PlaytestAI.BugInjection
                         Stretched(patchTile.sharedMaterial, stretch)));
                 }
             }
-            // Crates on the remaining full tiles.
-            for (var k = 0; k < perKind && next < tiles.Count; next++)
+            // Crates: on unused tiles first, then on any tile (a level can have few, large floors).
+            for (int k = 0, tries = 0; k < perKind && tries < 20 * tiles.Count; tries++, next++)
             {
-                var t = tiles[next].bounds;
+                var t = tiles[next % tiles.Count].bounds;
                 var size = LevelGeometry.Range(rng, 0.6f, 2f);
                 var p = new Vector3(LevelGeometry.Range(rng, t.min.x + 1.5f, t.max.x - 1.5f), t.max.y,
                     LevelGeometry.Range(rng, t.min.z + 1.5f, t.max.z - 1.5f));

@@ -14,6 +14,10 @@ namespace PlaytestAI.Telemetry
         /// <summary>Bot id used for events not caused by a character (a door closing on a timer).</summary>
         public const string World = "world";
 
+        /// <summary>Tell the playtest that the game itself moved a character (portal, checkpoint).
+        /// Without it the jump looks like walking through the walls in between.</summary>
+        public static void Teleported(GameObject actor) => Log(actor, "teleport");
+
         /// <param name="actor">Who caused it (a bot or the player); null = the world.</param>
         /// <param name="name">What happened, snake_case: lever_pulled, door_opened, key_picked.</param>
         /// <param name="subject">Which object (its name), so rules can follow one door.</param>

@@ -5,8 +5,10 @@ using UnityEngine;
 namespace PlaytestAI
 {
     /// <summary>
-    /// Where telemetry goes. In the Editor: &lt;repo&gt;/data (next to unity/ and python/).
-    /// In a player build: pass "-playtestDataDir &lt;path&gt;" on the command line.
+    /// Where telemetry goes. In this repository: &lt;repo&gt;/data (next to unity/ and python/).
+    /// In any other game that uses the package: &lt;project&gt;/PlaytestData; the MCP server has to
+    /// read the same folder (environment variable PLAYTEST_DATA_DIR).
+    /// "-playtestDataDir &lt;path&gt;" on the command line overrides both (needed in a player build).
     /// </summary>
     public static class PlaytestPaths
     {
@@ -16,9 +18,18 @@ namespace PlaytestAI
             {
                 var arg = CommandLineArg("-playtestDataDir");
                 if (!string.IsNullOrEmpty(arg)) return arg;
-                return Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "data"));
+                return DataDirOf(Path.GetFullPath(Path.Combine(Application.dataPath, "..")));
             }
         }
+
+        /// <summary>Default data folder of the Unity project at <paramref name="projectDir"/>.</summary>
+        public static string DataDirOf(string projectDir) => InPlaytestRepo(projectDir)
+            ? Path.GetFullPath(Path.Combine(projectDir, "..", "data"))
+            : Path.Combine(projectDir, "PlaytestData");
+
+        /// <summary>Is this the PlaytestAI repository itself (it has the test arena)?</summary>
+        public static bool InPlaytestRepo(string projectDir) =>
+            Directory.Exists(Path.Combine(projectDir, "..", "python", "src", "playtest_ai"));
 
         public static string RunsDir => Path.Combine(DataDir, "runs");
 

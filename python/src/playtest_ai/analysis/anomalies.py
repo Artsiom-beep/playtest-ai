@@ -10,15 +10,17 @@ import numpy as np
 import polars as pl
 from sklearn.ensemble import IsolationForest
 
+from playtest_ai.analysis.clipping import TELEPORT_EVENTS
 from playtest_ai.analysis.findings import Finding, cluster_points
 
 
 def motion_features(frames: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
     """Per-frame features: speed, acceleration, vertical speed, implied vs reported speed.
 
-    Frames right after a respawn are dropped: a respawn is a legitimate teleport.
+    Frames right after a respawn or a teleport reported by the game are dropped: the jump in
+    position is legitimate.
     """
-    respawns = events.filter(pl.col("name") == "respawn").select("bot_id", "t")
+    respawns = events.filter(pl.col("name").is_in(TELEPORT_EVENTS)).select("bot_id", "t")
     # Skip each bot's first second: spawning drops the bot onto the floor.
     frames = frames.filter(pl.col("t") - pl.col("t").min().over("bot_id") > 1.0)
     df = frames.with_columns(

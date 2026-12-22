@@ -65,7 +65,9 @@ namespace PlaytestAI.Telemetry
             foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
                 if (!r.enabled || r.GetComponentInParent<ITelemetrySource>() != null) continue;
-                var moving = r.GetComponentInParent<PlaytestAI.Mechanics.IDynamicPart>() != null;
+                // Marked by the game, or something physics or an animation moves (a ferry, a crate).
+                var moving = r.GetComponentInParent<PlaytestAI.Mechanics.IDynamicPart>() != null ||
+                             r.GetComponentInParent<Rigidbody>() != null || r.GetComponentInParent<Animator>() != null;
                 _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max, moving));
             }
             Debug.Log($"[PlaytestAI] Recording run '{runId}' to {dir}");

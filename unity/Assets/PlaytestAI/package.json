@@ -1,0 +1,11 @@
+{
+  "name": "com.playtestai.core",
+  "version": "0.1.0",
+  "displayName": "PlaytestAI",
+  "description": "Automated playtest bots, telemetry and a local bridge for AI agents (MCP). Python side: see the repository's README.",
+  "unity": "6000.3",
+  "dependencies": {
+    "com.unity.inputsystem": "1.20.1",
+    "com.unity.ml-agents": "4.0.3"
+  }
+}

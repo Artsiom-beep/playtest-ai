@@ -18,7 +18,11 @@ def find_all(run: RunData, include_anomalies: bool = True) -> list[Finding]:
         find_trapped(run.frames)
         + find_invisible_collisions(run.frames, run.visible_boxes)
         + find_fall_through(
-            run.frames, run.meta.kill_y, run.meta.play_area, visible_boxes=run.visible_boxes or None
+            run.frames,
+            run.meta.kill_y,
+            run.meta.play_area,
+            visible_boxes=run.visible_boxes or None,
+            events=run.events,
         )
         + find_out_of_bounds(run.frames, run.meta.play_area, kill_y=run.meta.kill_y)
         + find_perf_hotspots(run.frames)

@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from playtest_ai.config import UNITY_BRIDGE_URL
+from playtest_ai.config import UNITY_BRIDGE_URL, data_dir
 
 
 class UnityBridgeError(RuntimeError):
@@ -81,6 +81,8 @@ class UnityClient:
             "visual_bugs": visual_bugs,
             "scene": scene,
             "inject_bugs": inject_bugs,
+            # Unity refuses the run if it would record somewhere we do not look.
+            "data_dir": str(data_dir().resolve()),
         }
         # Retried: 503 (Editor busy) and a lost reply. Entering Play Mode reloads Unity's domain,
         # which closes the bridge's sockets, so the 202 of an accepted run can be lost. Sending

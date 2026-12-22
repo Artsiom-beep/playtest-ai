@@ -62,14 +62,19 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
 def check_rules(run_id: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
     """Check rules about the game's mechanics on a run, from the game's own events.
 
-    Read the game's scripts first, then state what they promise as rules. Two kinds:
+    Read the game's scripts first, then state what they promise as rules. Three kinds:
     - {"type": "expect_after", "name": "...", "when": "lever_pulled", "expect": "door_opened",
        "cancelled_by": "door_closed", "within_s": 2}: after `when` on an object, that object
        must reach `expect` within the time (with `cancelled_by`: be in that state then).
     - {"type": "counter_change", "name": "...", "counter_events": ["key_picked",
        "door_unlocked"], "on": "door_unlocked", "change": -1}: events carry a count in their
-       value; on `on` it must change by `change`.
-    Returns violations broken at least twice per object, plus how often each event occurred.
+       value; on `on` it must change by `change`. Add "reset_on": ["player_died"] for events
+       that change the count without reporting it.
+    - {"type": "value_range", "name": "...", "events": ["healed"], "min": 0, "max": 100}: the
+       value of these events must stay within the limits (either one can be left out).
+    Returns violations broken at least twice per object, `checks` (how often each rule was
+    tested, per object) and how often each event occurred. An object missing from `checks` was
+    never tested: no bot used it, so its rule is unproven, not passed.
     """
     return tools.check_rules(run_id, rules)
 

@@ -19,7 +19,7 @@ from playtest_ai.analysis.coverage import coverage
 from playtest_ai.analysis.findings import Finding
 from playtest_ai.analysis.heatmap import render_heatmap
 from playtest_ai.analysis.mechanics import check_rules as check_mechanics
-from playtest_ai.analysis.mechanics import parse_rules
+from playtest_ai.analysis.mechanics import parse_rules, rule_checks
 from playtest_ai.analysis.npc import npc_metrics
 from playtest_ai.analysis.visual import find_visual_bugs
 from playtest_ai.bridge import UnityClient
@@ -108,6 +108,7 @@ def check_rules(run_id: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
         "run_id": run_id,
         "rules": [r.name for r in parsed],
         "event_counts": {name: n for name, n in counts},
+        "checks": rule_checks(run.frames, run.events, parsed),
         "findings": [f.model_dump() for f in findings],
     }
 

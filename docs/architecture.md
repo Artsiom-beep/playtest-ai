@@ -44,6 +44,8 @@ means it was accepted (`UnityClient.start_playtest`).
 HTTP API: `GET /status` → `{"ready", "playing", "scene", "run_id", "scenes": [...]}`;
 `POST /playtest` with a `PlaytestRequest` → 202, 409 (a run is in progress; body has its
 `run_id`), 503 (Editor busy), 400 (bad request or a scene not in `scenes`).
+400 names the problem: unknown scene, no scene given in a project without the arena, or a `data_dir`
+(where the client reads runs) that is not where this project records.
 
 ## Any scene
 

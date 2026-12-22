@@ -23,6 +23,8 @@ from playtest_ai.telemetry.schema import VisibleBox
 STEP_CLEARANCE = 0.6
 # Footprint shrunk by this: sliding along a wall face is not passing through it.
 MARGIN = 0.05
+# Narrower than a bot in both directions: an ornament (a floating pickup), not a wall.
+MIN_WALL_M = 0.9
 # Samples further apart are not one movement (paused recording).
 MAX_GAP_S = 0.25
 # A step longer than this is a teleport, not movement: a dash is 5 m, plus 0.25 s of running.
@@ -45,7 +47,11 @@ def find_wall_clips(
     opposite one is strong evidence on its own. Over 155 stored runs (arena, courtyard, NPC,
     RL explorer) a single crossing was never a false finding; with 2, a glass pane crossed
     once in a run was missed."""
-    walls = [b for b in visible_boxes if not b.dynamic]
+    walls = [
+        b
+        for b in visible_boxes
+        if not b.dynamic and max(b.max[0] - b.min[0], b.max[2] - b.min[2]) >= MIN_WALL_M
+    ]
     if frames.is_empty() or not walls:
         return []
     respawns = events.filter(pl.col("name").is_in(TELEPORT_EVENTS)) if events.height else events

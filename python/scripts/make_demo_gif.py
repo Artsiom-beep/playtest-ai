@@ -6,7 +6,8 @@ Film a run (Unity writes data/runs/<run_id>/demo/, see DemoCapture.cs):
 Then:
     uv run python scripts/make_demo_gif.py demo_arena --out ../docs/img/demo_arena.gif
 
-The markers are the real findings of the whole run; nothing is placed by hand.
+The markers are the real findings of a whole run (the filmed one, or --findings-from); nothing is
+placed by hand.
 """
 
 from __future__ import annotations
@@ -107,13 +108,17 @@ def main() -> None:
     p.add_argument("--seconds", type=float, default=8.0)
     p.add_argument("--width", type=int, default=720)
     p.add_argument("--colors", type=int, default=255)
+    p.add_argument(
+        "--findings-from",
+        help="Take the findings from this run: filming costs frame time and can cause perf_drop",
+    )
     args = p.parse_args()
 
     folder = run_path(args.run_id)
     cam = json.loads((folder / "demo" / "camera.json").read_text())
     files = sorted((folder / "demo").glob("*.jpg"))[: int(args.seconds * cam["fps"])]
-    result = tools.find_bugs(args.run_id)
-    ev = result["evaluation"]
+    result = tools.find_bugs(args.findings_from or args.run_id)
+    ev = result.get("evaluation")  # only a level with planted (known) bugs can be scored
     run = load_run(folder)
     bots = run.frames["bot_id"].n_unique()
 
@@ -129,8 +134,11 @@ def main() -> None:
     ]
     for img in small[:-1]:
         banner(img, f"1. {bots} bots play the level")
-    summary = f"{ev['detected']} of {ev['planted']} planted bugs found"
-    summary += f", {ev['findings'] - ev['true_positive_findings']} false"
+    if ev:
+        summary = f"{ev['detected']} of {ev['planted']} planted bugs found"
+        summary += f", {ev['findings'] - ev['true_positive_findings']} false"
+    else:
+        summary = f"{len(result['findings'])} findings"
     banner(small[-1], f"2. Detectors: {summary}")
     # One palette for all frames (made from the last two): no colour flicker, smaller file.
     # Small but important colours get a strip of their own, or the palette drops them: the

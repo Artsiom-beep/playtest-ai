@@ -7,7 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from playtest_ai.analysis.clipping import find_wall_clips
-from playtest_ai.analysis.mechanics import check_rules, default_rules, parse_rules
+from playtest_ai.analysis.fall_through import find_fall_through
+from playtest_ai.analysis.mechanics import check_rules, default_rules, parse_rules, rule_checks
 from playtest_ai.telemetry.schema import VisibleBox
 
 EVENT_SCHEMA = {
@@ -200,3 +201,111 @@ def test_clips_through_one_wall_are_one_finding() -> None:
     frames = pl.concat([_frames(left, "a"), _frames(right, "b")])
     (f,) = find_wall_clips(frames, _no_events(), [GLASS])
     assert f.occurrences == 2 and sorted(f.bot_ids) == ["a", "b"]
+
+
+def test_value_out_of_range_is_a_rule_violation() -> None:
+    # Found missing on a foreign game: a spring healed above the maximum health of 100.
+    rule = {
+        "type": "value_range",
+        "name": "health stays within 0..100",
+        "events": ["healed", "burned"],
+        "min": 0,
+        "max": 100,
+    }
+    events = _events(
+        [
+            (1.0, "b", "healed", "Spring", 100),
+            (2.0, "b", "healed", "Spring", 110),
+            (3.0, "b", "healed", "Spring", 120),
+            (4.0, "b", "burned", "Lava", 80),
+            (5.0, "b", "other", "Spring", 999),
+        ]
+    )
+    (f,) = check_rules(_frames([(0, 1, 0)] * 100), events, parse_rules([rule]))
+    assert f.occurrences == 2
+    assert "Spring: 2 of 3 times" in f.details
+    with pytest.raises(ValidationError):
+        parse_rules([{"type": "value_range", "name": "no limit", "events": ["healed"]}])
+
+
+def test_counter_is_unknown_after_a_reset() -> None:
+    # Dying empties the pockets without an event carrying the new count: the next pickup
+    # says nothing about whether pickups work.
+    rule = {**KEY_RULE, "name": "a pickup gives one", "on": "key_picked", "change": 1}
+    rows = []
+    for i in range(3):
+        rows += [
+            (3.0 * i + 1, "b", "key_picked", "Key", 1),
+            (3.0 * i + 2, "b", "died", "Lava", 100),
+        ]
+    frames = _frames([(0, 1, 0)] * 120)
+    assert check_rules(frames, _events(rows), parse_rules([rule]))  # misled without reset_on
+    fixed = parse_rules([{**rule, "reset_on": ["died"]}])
+    assert check_rules(frames, _events(rows), fixed) == []
+
+
+def test_rule_checks_tell_what_was_never_tested() -> None:
+    rules = parse_rules([KEY_RULE, LEVER_RULE])
+    events = _events([(1.0, "b", "key_picked", "Key", 1), (2.0, "b", "door_unlocked", "Door_A", 0)])
+    assert rule_checks(_frames([(0, 1, 0)] * 100), events, rules) == [
+        {"rule": KEY_RULE["name"], "subject": "Door_A", "checked": 1, "broken": 0},
+        {"rule": LEVER_RULE["name"], "subject": None, "checked": 0, "broken": 0},
+    ]
+
+
+PLANK = VisibleBox(type="visible_box", name="Plank", min=(0, -0.3, -2), max=(1.5, 0, 2))
+FALL_Y = [1.0, 1.0, 0.8, 0.4, -0.2, -0.9]
+
+
+def _fall(x: float, end: tuple[float, float, float] | None = None):
+    path = [(-1.0, 1.0, 0.0)] + [(x, y, 0.0) for y in FALL_Y] + ([end] * 3 if end else [])
+    frames = _frames(path)
+    grounded = [i < 2 or i > len(FALL_Y) for i in range(len(path))]
+    return frames.with_columns(pl.Series("grounded", grounded))
+
+
+def test_falling_through_a_drawn_floor_is_found_above_the_kill_height() -> None:
+    # A bridge plank without a collider over lava: the game puts the bot back at a checkpoint
+    # long before it is "below the world".
+    end = (7.0, 1.0, 0.0)
+    teleport = _events([(0.65, "b", "teleport", None, None)])
+    (f,) = find_fall_through(_fall(0.7, end), -14.0, visible_boxes=[PLANK], events=teleport)
+    assert f.kind == "fall_through"
+    assert abs(f.position[0] - 0.7) < 0.1
+    # Next to the plank, through a ferry (moves), or put there by a teleport: not a hole.
+    assert find_fall_through(_fall(3.0, end), -14.0, visible_boxes=[PLANK], events=teleport) == []
+    ferry = PLANK.model_copy(update={"dynamic": True})
+    assert find_fall_through(_fall(0.7, end), -14.0, visible_boxes=[ferry], events=teleport) == []
+    moved = _events([(0.35, "b", "teleport", None, None)])
+    assert find_fall_through(_fall(0.7, end), -14.0, visible_boxes=[PLANK], events=moved) == []
+
+
+def test_a_bot_thrown_into_the_sky_that_tunnels_is_not_a_hole() -> None:
+    # Seen in 4 of 163 stored runs: a broken jump pad throws a bot 30 m up, it lands at 28 m/s.
+    path = [(0.7, y, 0.0) for y in (1.0, 9.0, 13.0, 7.0, 4.0, 1.1, -1.7, -4.6)]
+    frames = _frames(path).with_columns(pl.Series("grounded", [True] + [False] * 7))
+    assert find_fall_through(frames, -14.0, visible_boxes=[PLANK], events=_no_events()) == []
+
+
+def test_one_fall_out_of_the_world_is_counted_once() -> None:
+    frames = _fall(0.7, (0.7, -20.0, 0.0)).with_columns(grounded=pl.col("t") < 0.15)
+    (f,) = find_fall_through(frames, -10.0, visible_boxes=[PLANK], events=_no_events())
+    assert f.occurrences == 1
+
+
+def test_walking_through_a_floating_pickup_is_not_a_wall_clip() -> None:
+    # A 0.5 m glowing ember without a collider, crossed in one sample.
+    ember = VisibleBox(
+        type="visible_box", name="Ember", min=(-0.25, 0.2, -0.25), max=(0.25, 0.7, 0.25)
+    )
+    path = [(-0.9, 1.0, 0.0), (-0.3, 1.0, 0.0), (0.3, 1.0, 0.0), (0.9, 1.0, 0.0)]
+    assert find_wall_clips(_frames(path), _no_events(), [ember]) == []
+
+
+def test_a_teleport_reported_by_the_game_is_not_a_physics_anomaly() -> None:
+    from playtest_ai.analysis.anomalies import motion_features
+
+    path = [(0.5 * i, 1.0, 0.0) for i in range(20)] + [(50 + 0.5 * i, 1.0, 0.0) for i in range(20)]
+    jump = _events([(1.95, "b", "teleport", None, None)])
+    assert motion_features(_frames(path), _no_events())["implied_speed"].max() > 100
+    assert motion_features(_frames(path), jump)["implied_speed"].max() < 6

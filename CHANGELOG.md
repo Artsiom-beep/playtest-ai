@@ -11,6 +11,8 @@ First public version.
   from bot screenshots with a bundled model.
 - **Evaluation:** bugs planted in the level or injected at runtime, recall and precision over
   several seeds, build-to-build regression check.
+- **Your own game:** use it as a Unity package in another project; see
+  [docs/your-own-game.md](docs/your-own-game.md).
 - **MCP server:** an AI agent can start runs, read findings, state its own rules, compare builds
   and make reports.
 - **Learning agents:** PPO + curiosity explorer, companion NPC (BC + GAIL, then PPO).

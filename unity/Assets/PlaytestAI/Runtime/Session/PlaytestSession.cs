@@ -51,6 +51,9 @@ namespace PlaytestAI.Session
         public string visual_bugs = "planted";
         /// <summary>Scene to play (name or Assets/ path); "" = the test arena. Read by the bridge.</summary>
         public string scene = "";
+        /// <summary>Folder the client reads runs from; "" = not checked. The bridge refuses a run
+        /// that would be recorded somewhere else: the client would wait for it forever.</summary>
+        public string data_dir = "";
         /// <summary>Mutation testing: random gameplay bugs of each kind to plant (BugInjector).</summary>
         public int inject_bugs;
     }
@@ -169,7 +172,7 @@ namespace PlaytestAI.Session
                 _spawns.AddRange(explicitSpawns);
                 return;
             }
-            _walkTargets = SpawnFinder.Walkable(Area, avoidBugs: false);
+            _walkTargets = SpawnFinder.Walkable(Area, forSpawns: false);
             var found = SpawnFinder.Walkable(Area);
             LevelGeometry.Shuffle(found, new System.Random(Request.seed));
             _spawns.AddRange(found);

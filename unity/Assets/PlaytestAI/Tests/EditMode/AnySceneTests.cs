@@ -86,6 +86,48 @@ namespace PlaytestAI.Tests
         }
 
         [Test]
+        public void SpawnFinder_NeverStartsInAClosedRoom()
+        {
+            Ground(3, 3, new Vector2(-15f, -15f));
+            // A closed room x 3..11, z 3..11 with walls thin enough to fit between grid points.
+            Box("N", new Vector3(7f, 1.5f, 11f), new Vector3(8.3f, 3f, 0.3f));
+            Box("S", new Vector3(7f, 1.5f, 3f), new Vector3(8.3f, 3f, 0.3f));
+            Box("E", new Vector3(11f, 1.5f, 7f), new Vector3(0.3f, 3f, 8.3f));
+            Box("W", new Vector3(3f, 1.5f, 7f), new Vector3(0.3f, 3f, 8.3f));
+            Physics.SyncTransforms();
+            bool InRoom(Vector3 p) => p.x > 3f && p.x < 11f && p.z > 3f && p.z < 11f;
+            var spawns = SpawnFinder.Walkable(PlayArea.Resolve());
+            Assert.That(spawns.Count, Is.GreaterThan(50));
+            Assert.IsFalse(spawns.Any(InRoom));
+            // Still a place to head for: its door may open.
+            Assert.IsTrue(SpawnFinder.Walkable(PlayArea.Resolve(), forSpawns: false).Any(InRoom));
+        }
+
+        [Test]
+        public void DataDir_OfAForeignProjectIsInsideIt()
+        {
+            var here = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, ".."));
+            Assert.IsTrue(PlaytestPaths.InPlaytestRepo(here));
+            StringAssert.EndsWith("data", PlaytestPaths.DataDirOf(here));
+            var other = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SomeGame");
+            Assert.AreEqual(System.IO.Path.Combine(other, "PlaytestData"), PlaytestPaths.DataDirOf(other));
+        }
+
+        [Test]
+        public void Bridge_RefusesRunsTheClientWouldNotFind()
+        {
+            string Problem(string scene, string dir, bool arena) => PlaytestAI.Editor.Bridge.PlaytestBridgeServer
+                .RequestProblem(new PlaytestRequest { scene = scene, data_dir = dir }, new[] { "Assets/Game/Level1.unity" }, "C:/game/PlaytestData", arena);
+            Assert.IsNull(Problem("Level1", "", false));
+            Assert.IsNull(Problem("Level1", "C:\\Game\\PlaytestData\\", false));
+            StringAssert.Contains("PLAYTEST_DATA_DIR", Problem("Level1", "C:/repo/data", false));
+            StringAssert.Contains("unknown scene", Problem("Level2", "", false));
+            // No scene = the test arena, which only this repository has (never build it in a game).
+            Assert.IsNull(Problem("", "", true));
+            StringAssert.Contains("scene is required", Problem("", "", false));
+        }
+
+        [Test]
         public void SpawnFinder_KeepsAwayFromPlantedBugs()
         {
             Ground(2, 2, new Vector2(-10f, -10f));
@@ -95,7 +137,7 @@ namespace PlaytestAI.Tests
             Assert.That(points.Count, Is.GreaterThan(30));
             Assert.IsFalse(points.Any(p => new Vector2(p.x, p.z).magnitude < 3.5f), "spawn inside a planted bug");
             // Walk targets must not leak the ground truth: bots have to walk into bugs too.
-            var targets = SpawnFinder.Walkable(PlayArea.Resolve(), avoidBugs: false);
+            var targets = SpawnFinder.Walkable(PlayArea.Resolve(), forSpawns: false);
             Assert.IsTrue(targets.Any(p => new Vector2(p.x, p.z).magnitude < 3.5f), "walk targets avoid the bug");
         }
 
@@ -133,6 +175,19 @@ namespace PlaytestAI.Tests
             CollectionAssert.IsSubsetOf(
                 new[] { PlantedBugKind.MissingMaterial, PlantedBugKind.RenderHole, PlantedBugKind.StretchedTexture },
                 bugs.Select(b => b.kind).Distinct().ToArray());
+        }
+
+        [Test]
+        public void VisualBugs_FitOnFewLargeFloors()
+        {
+            Box("West", new Vector3(-14f, -0.5f, 0f), new Vector3(20f, 1f, 36f));
+            Box("East", new Vector3(14f, -0.5f, 0f), new Vector3(20f, 1f, 36f));
+            var rock = Box("Rock", new Vector3(8f, 0.5f, -4f), Vector3.one).GetComponent<Renderer>();
+            rock.sharedMaterial = null; // the game's own bug: unlabelled, so kept out of training
+            Physics.SyncTransforms();
+            var bugs = VisualBugFactory.SpawnRandom(new System.Random(5), 2, new GameObject("Visual").transform);
+            Assert.AreEqual(2, bugs.Count(b => b.kind == PlantedBugKind.MissingMaterial));
+            Assert.IsFalse(rock.enabled);
         }
 
         [Test]

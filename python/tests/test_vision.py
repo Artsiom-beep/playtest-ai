@@ -149,3 +149,14 @@ def test_every_finding_kind_has_a_heatmap_marker() -> None:
     from playtest_ai.analysis.heatmap import MARKERS
 
     assert set(get_args(FindingKind)) <= set(MARKERS)
+
+
+def test_a_kind_missing_from_training_gets_probability_zero(tmp_path: Path) -> None:
+    # Happened on a foreign game: no room for magenta crates in 4 runs, and training crashed.
+    run = tmp_path / "r"
+    write_shots(run, [SynthBug("render_hole", 0.0, 0.0, 3.0)], seed=1)
+    model = vmodel.train([run])
+    p = model.predict_proba(vmodel.load_cells([run]).x)
+    assert p.shape[1] == len(vmodel.CLASSES)
+    assert p[:, vmodel.CLASSES.index("missing_material")].max() == 0
+    assert np.allclose(p.sum(axis=1), 1)

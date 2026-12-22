@@ -41,6 +41,8 @@ namespace PlaytestAI.Editor.Bridge
         static volatile bool _ready;
         static volatile bool _playing;
         static string _pendingFile; // cached on the main thread: Application.dataPath is main-thread only
+        static string _dataDir;
+        static bool _hasArena;
         static readonly object PendingLock = new object();
         static double _loadedAt;
         static volatile string[] _scenes = new string[0]; // project scene paths, refreshed in Pump
@@ -54,6 +56,8 @@ namespace PlaytestAI.Editor.Bridge
         static PlaytestBridgeServer()
         {
             _pendingFile = PlaytestAI.PlaytestPaths.PendingRequestFile;
+            _dataDir = PlaytestAI.PlaytestPaths.DataDir;
+            _hasArena = PlaytestAI.PlaytestPaths.InPlaytestRepo(Path.GetFullPath(Path.Combine(Application.dataPath, "..")));
             _loadedAt = EditorApplication.timeSinceStartup;
             EditorApplication.update += Pump;
             AssemblyReloadEvents.beforeAssemblyReload += Stop;
@@ -168,9 +172,10 @@ namespace PlaytestAI.Editor.Bridge
                     return;
                 }
                 req.training = false; // training runs in the standalone player, never via the bridge
-                if (ResolveScene(req.scene, _scenes) == null)
+                var problem = RequestProblem(req, _scenes, _dataDir, _hasArena);
+                if (problem != null)
                 {
-                    Reply(ctx, 400, "{\"error\":\"unknown scene '" + Escape(req.scene) + "'; see \\\"scenes\\\" in /status\"}");
+                    Reply(ctx, 400, "{\"error\":\"" + Escape(problem) + "\"}");
                     return;
                 }
                 lock (PendingLock)
@@ -236,6 +241,25 @@ namespace PlaytestAI.Editor.Bridge
             }
             catch (IOException) { } // being deleted by the main thread right now
             return _runningRunId;
+        }
+
+        /// <summary>Why this project cannot run the request, in words the client can act on; null = fine.</summary>
+        public static string RequestProblem(PlaytestRequest req, string[] scenes, string dataDir, bool hasArena)
+        {
+            if (string.IsNullOrEmpty(req.scene) && !hasArena)
+                return "scene is required: this project has no test arena. Scenes: " + string.Join(", ", scenes);
+            if (ResolveScene(req.scene, scenes) == null)
+                return $"unknown scene '{req.scene}'. Scenes: " + string.Join(", ", scenes);
+            if (!string.IsNullOrEmpty(req.data_dir) && !SameFolder(req.data_dir, dataDir))
+                return $"this Unity project records to '{dataDir}', but the client reads '{req.data_dir}': " +
+                       $"set PLAYTEST_DATA_DIR={dataDir} for the MCP server";
+            return null;
+        }
+
+        static bool SameFolder(string a, string b)
+        {
+            string Norm(string p) => Path.GetFullPath(p).Replace('\\', '/').TrimEnd('/');
+            return string.Equals(Norm(a), Norm(b), StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

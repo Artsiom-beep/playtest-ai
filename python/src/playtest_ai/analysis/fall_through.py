@@ -1,4 +1,9 @@
-"""Fall-through detection: the bot ends up below the world (missing collider, gap in the floor)."""
+"""Fall-through detection: the bot goes through a floor that is drawn but not solid.
+
+Two signs: it ends up below the world (`kill_y`), or, for floors with something under them (a
+bridge over lava that returns the player to a checkpoint), it drops straight through the drawn
+box it should have been standing on.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +12,7 @@ from collections.abc import Sequence
 import numpy as np
 import polars as pl
 
+from playtest_ai.analysis.clipping import MAX_GAP_S, TELEPORT_EVENTS
 from playtest_ai.analysis.findings import Finding, cluster_points
 from playtest_ai.analysis.out_of_bounds import (
     ARENA_AREA,
@@ -14,7 +20,15 @@ from playtest_ai.analysis.out_of_bounds import (
     PlayArea,
     outside_mask,
 )
+from playtest_ai.analysis.stuck import BOT_HALF_HEIGHT
 from playtest_ai.telemetry.schema import VisibleBox
+
+# The floor a bot falls through is the one it was just walking on: same height, +- a step.
+SAME_FLOOR_M = 0.6
+# Footprint shrunk by this. A bot at the edge of a solid floor has its centre outside it.
+EDGE_M = 0.1
+# Falls of the same bot this close in time are one fall seen by both checks.
+SAME_FALL_S = 3.0
 
 
 def find_fall_through(
@@ -24,6 +38,7 @@ def find_fall_through(
     margin: float = 0.5,
     max_rise_m: float = 8.0,
     visible_boxes: Sequence[VisibleBox] | None = None,
+    events: pl.DataFrame | None = None,
 ) -> list[Finding]:
     """For every drop below `kill_y`, report where the bot went through the floor: the first
     sample of that fall below `floor_y` (capsule centre 1 m under the floor top = fully inside
@@ -42,6 +57,9 @@ def find_fall_through(
     the floor is drawn floor without a collider. A level that is not a rectangle has empty
     corners inside its bounding box; a bot that got over a wall and dropped there left the level.
     `floor_y` is 1 m under the floor: kill_y is 10 m under it (Unity's PlayArea).
+
+    With `events` as well, falls through a drawn floor that end above `kill_y` are added
+    (see `_through_drawn_floor`); events are needed to tell a fall from a teleport.
     """
     area = play_area or ARENA_AREA
     floor_y = kill_y + FLOOR_BELOW_KILL_Y
@@ -68,12 +86,78 @@ def find_fall_through(
                 continue  # nothing drawn here: not a hole in the floor (see docstring)
             hits.append((float(x), float(y), float(z), float(t[k]), str(bot_id)))
 
+    if visible_boxes and events is not None:
+        for h in _through_drawn_floor(frames, events, visible_boxes, max_rise_m):
+            if not any(h[4] == k[4] and abs(h[3] - k[3]) < SAME_FALL_S for k in hits):
+                hits.append(h)
+
     return cluster_points(
         "fall_through",
         hits,
         eps=2.5,
-        details="Bot fell below kill_y; position is where it went through the floor.",
+        details="Bot fell through a drawn floor; position is where it went through.",
     )
+
+
+def _through_drawn_floor(
+    frames: pl.DataFrame,
+    events: pl.DataFrame,
+    boxes: Sequence[VisibleBox],
+    max_rise_m: float,
+) -> list[tuple[float, float, float, float, str]]:
+    """Drops through a fixed drawn box whose top is at the height the bot last stood on.
+
+    From the moment the feet are under the top until the bot's centre is under the bottom, the
+    centre must stay inside the box's footprint: impossible if the box were solid. Falling off
+    an edge keeps the centre outside. Moving parts (a ferry) are skipped, as are teleports and
+    bots thrown higher than `max_rise_m` (a broken jump pad).
+    """
+    floors = [b for b in boxes if not b.dynamic]
+    teleports = events.filter(pl.col("name").is_in(TELEPORT_EVENTS)) if events.height else events
+    hits: list[tuple[float, float, float, float, str]] = []
+    for (bot_id,), bot in frames.group_by(["bot_id"], maintain_order=True):
+        t = bot["t"].to_numpy()
+        pos = bot.select("x", "y", "z").to_numpy()
+        feet = pos[:, 1] - BOT_HALF_HEIGHT
+        grounded = np.flatnonzero(bot["grounded"].to_numpy())
+        if not len(grounded):
+            continue
+        jumps = teleports.filter(pl.col("bot_id") == bot_id)["t"].to_numpy()
+        breaks = np.flatnonzero(np.diff(t) > MAX_GAP_S) + 1
+        # Each stretch in the air: from the last ground contact to the next one.
+        for g, nxt in zip(grounded, [*grounded[1:], len(t)], strict=True):
+            end = nxt
+            later = breaks[breaks > g]
+            if len(later):
+                end = min(end, later[0])
+            jumped = jumps[jumps > t[g]]
+            if len(jumped):
+                end = min(end, int(np.searchsorted(t, jumped[0] - 1e-6)))
+            air = np.arange(g + 1, end)
+            if not len(air) or feet[air].min() > feet[g] - BOT_HALF_HEIGHT:
+                continue
+            if feet[air].max() - feet[g] > max_rise_m:
+                continue  # thrown: lands so fast that it can tunnel through a solid floor
+            for b in floors:
+                if abs(b.max[1] - feet[g]) > SAME_FLOOR_M:
+                    continue
+                under = air[pos[air, 1] < b.min[1]]
+                if not len(under):
+                    continue
+                part = np.arange(g + 1, under[0] + 1)
+                part = part[feet[part] < b.max[1] - 0.1]
+                x, z = pos[part, 0], pos[part, 2]
+                inside = (
+                    (x > b.min[0] + EDGE_M)
+                    & (x < b.max[0] - EDGE_M)
+                    & (z > b.min[2] + EDGE_M)
+                    & (z < b.max[2] - EDGE_M)
+                )
+                if inside.all():
+                    k = part[0]
+                    hits.append((*(float(v) for v in pos[k]), float(t[k]), str(bot_id)))
+                    break
+    return hits
 
 
 def _drawn_above(boxes: Sequence[VisibleBox], x: float, z: float) -> bool:

@@ -25,11 +25,11 @@ An AI agent runs all of this through MCP: `run_playtest` → `wait_for_run` → 
 |---|---|
 | Stuck spots | Bot keeps pushing input but stays within 2.5 m for 6 s; DBSCAN by location |
 | Invisible walls | Bot blocked where no visible geometry (exported render bounds) or other bot explains it |
-| Fall-through | Bot drops below `kill_y` through drawn floor; reported where it went through |
+| Fall-through | Bot drops through a drawn floor, out of the world or onto something below it; reported where it went through |
 | Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
 | Perf drops | Frame time regressed on per-cell bot occupancy (non-negative Lasso): *where* the lag comes from |
 | Out of bounds | Bot leaves the play area (the arena's walls, or any scene's collider bounds); reported where it left |
-| Broken mechanics | Rules over the game's own events (`PlaytestEvents.Log`): a pulled lever must open its door, unlocking must spend a key; agents can state their own rules (`check_rules`) |
+| Broken mechanics | Rules over the game's own events (`PlaytestEvents.Log`): a pulled lever must open its door, unlocking must spend a key, health must stay within limits; agents can state their own rules (`check_rules`) |
 | Wall clips | A bot's movement step passes through a visible wall from one side to the other (dash, teleport, fast movement) |
 | Visual bugs | Missing material, holes in rendering, stretched textures: a classifier on bot screenshots, located in 3D from the camera rays |
 
@@ -213,17 +213,52 @@ default rules were written for this lab. New seeds change what the bots do, not 
 is 3 bugs found reliably, not 15 different ones. It proves that the pipeline works, not how well
 it would do on an unknown game. (The courtyard test above is stronger: its bugs move with the seed.)
 
+### A separate game
+
+![Bots play Ember Keeper, then the findings of a 240 s run](docs/img/ember_keeper.gif)
+
+*Ember Keeper: carry embers to braziers, mind the lava. Findings of an unfilmed 240 s run, false
+ones included: five are real, the `stuck` at the ruin (left) and the four other visual ones are not.*
+
+Ember Keeper is its own Unity project with its own scripts. It uses PlaytestAI as a package, was
+driven over MCP, and its eight bugs and our predictions were written down before the first run.
+Ten runs on new seeds (240 s, 16 bots; 8 with random bots, 2 `mixed`):
+
+| Bug | How | Found in |
+|---|---|---|
+| Ember that gives 2 instead of 1 | rule `counter_change` | 10 of 10 |
+| Spring that heals above 100 | rule `value_range` | 10 of 10 |
+| Leftover invisible collider | `invisible_collision` | 10 of 10 |
+| Well too deep to jump out of | `stuck` | 10 of 10 |
+| Rock without a material | `missing_material` | 10 of 10 |
+| Bridge plank without a collider, over lava | `fall_through` | 9 of 10 |
+| Vault gate that shuts the player in | `stuck` | 8 of 10 |
+| Brazier that needs 2 embers instead of 1 | rule `expect_after` | 4 of 10 |
+
+False findings per run: 0.8 `stuck`, and 6.4 visual ones after calibrating the visual model on six
+other runs of this game (on the seven runs measured both ways: 23.6 before, 6.9 after).
+
+**The first run found four of the eight** and showed what only a foreign project can show: runs
+recorded where nobody looked for them, bots starting inside a locked room, a hole in a bridge
+missed because lava caught the fall, no way to state a limit, a calibration that crashed. All fixed;
+the fixes were checked against 160+ stored runs. Seven of the ten runs also led to two last fixes
+against false findings (pickups, checkpoints); the other three came after all changes. So this is a test of the *improved* tool on the game
+that improved it: the bots' behaviour is new in every run, the bugs are not. How to connect your own
+game: [docs/your-own-game.md](docs/your-own-game.md).
+
 ## Limitations
 
-- **Only tested on its own levels.** Arena, courtyard and mechanics lab were all built for this
-  project, by the same agents that wrote the detectors. It has not run on someone else's game.
+- **Never tested on someone else's game.** Ember Keeper is a separate project, but the same agents
+  wrote it, the detectors and the bug list.
+- **Bots do not play to win.** They use mechanics by accident, so rarely used ones are rarely
+  tested (the brazier above). `check_rules` reports how often each rule was tested.
 - **Mechanics need hooks.** Rules only see what the game reports with `PlaytestEvents.Log`, and
   bots can only use actions that go through `BotMotor` and `Interactable`.
 - **Bots walk straight at their targets.** There is no path finding, so in levels with many walls
   `stuck` still gives false findings (8 in 5 mechanics lab runs).
 - **A dash looks like a physics glitch** to the anomaly detector (2 false findings in the same runs).
 - **The visual model knows two art styles.** A new one needs its own training runs
-  (`visual-train`, see Quick start).
+  (`visual-train`, see Quick start), and even then flat untextured surfaces cause false findings.
 - **A seed is not a replay.** Physics at time scale 5 varies between runs, so compare builds over
   several seeds, not one.
 - **Unity tests run locally only.** CI covers the Python side; Unity needs a license on the runner.
@@ -327,6 +362,7 @@ The model is still below its teacher.
 - [x] **Phase 7: visual bugs.** Screenshots + per-cell ray geometry, gradient-boosted cell classifier trained on randomly placed bugs; 15/15 held-out planted visual bugs, 0 false visual findings
 - [x] **Phase 8: any scene.** `scene` + `inject_bugs`: automatic session, spawns and play area from geometry, runtime bug injection; second level built from code; 89% recall / 75% precision on fresh courtyard seeds
 - [x] **Phase 9: mechanics.** Game events + rules (`check_rules`), bot actions (interact, dash), wall-clip detector, `MechanicsLab` with 3 planted mechanics bugs: all 3 found in 5 of 5 runs, no false mechanics findings
+- [x] **Phase 10: a separate game.** PlaytestAI as a package in another Unity project, driven over MCP: all 8 bugs found, 7.1 of 8 per run
 - [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout
