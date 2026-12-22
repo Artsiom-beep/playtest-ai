@@ -1,6 +1,6 @@
 # Playtest your own game
 
-Tried on Ember Keeper, a small separate Unity project written for this check (lava river, embers,
+Tried on [Ember Keeper](../examples/EmberKeeper), a small separate Unity project written for this check (lava river, embers,
 braziers, portals, a ferry, a vault). What it found, and what it did not, is at the end.
 
 ## 1. Add the package
@@ -31,6 +31,9 @@ written to `<your project>/PlaytestData`. Tell the MCP server to read them from 
   }
 }
 ```
+
+Add `PlaytestData/` and `Assets/ML-Agents/` to your `.gitignore`: the second one is written by
+ML-Agents during runs and contains local paths.
 
 If the two folders differ, `run_playtest` is refused with a message that names the right one.
 Then ask your agent for `run_playtest(scene="YourScene")`; `unity_status` lists the scenes.

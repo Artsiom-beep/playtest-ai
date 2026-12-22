@@ -220,7 +220,7 @@ it would do on an unknown game. (The courtyard test above is stronger: its bugs 
 *Ember Keeper: carry embers to braziers, mind the lava. Findings of an unfilmed 240 s run, false
 ones included: five are real, the `stuck` at the ruin (left) and the four other visual ones are not.*
 
-Ember Keeper is its own Unity project with its own scripts. It uses PlaytestAI as a package, was
+[Ember Keeper](examples/EmberKeeper) is its own Unity project with its own scripts. It uses PlaytestAI as a package, was
 driven over MCP, and its eight bugs and our predictions were written down before the first run.
 Ten runs on new seeds (240 s, 16 bots; 8 with random bots, 2 `mixed`):
 
@@ -371,6 +371,7 @@ The model is still below its teacher.
 unity/   Unity 6.3 project (Assets/PlaytestAI: Runtime, Editor, Tests)
 python/  analysis, evaluation, MCP server, tests; python/training: ML-Agents configs
 docs/    architecture, telemetry schema, bug taxonomy, NPC learning, AI workflow
+examples/ EmberKeeper: a separate game that uses PlaytestAI as a package
 data/    generated runs, demos, models (git-ignored)
 ```
 

@@ -23,6 +23,21 @@ unity/sysinfo.txt
 unity/Assets/Demonstrations/
 unity/Assets/Demonstrations.meta
 
+# --- Example game (its own Unity project) ---
+examples/*/[Ll]ibrary/
+examples/*/[Tt]emp/
+examples/*/[Oo]bj/
+examples/*/[Ll]ogs/
+examples/*/[Uu]ser[Ss]ettings/
+examples/*/PlaytestData/
+examples/*/*.csproj
+examples/*/*.sln
+examples/*/*.slnx
+examples/*/.vsconfig
+# Written by ML-Agents at runtime; contains local paths
+examples/*/Assets/ML-Agents/
+examples/*/Assets/ML-Agents.meta
+
 # --- Python ---
 __pycache__/
 *.py[cod]
@@ -40,6 +55,7 @@ results/
 !unity/Assets/PlaytestAI/Models/*.onnx
 
 # --- OS / editors ---
+/*.log
 .DS_Store
 Thumbs.db
 .idea/

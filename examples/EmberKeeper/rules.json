@@ -1,0 +1,45 @@
+[
+ {
+  "type": "expect_after",
+  "name": "a fed brazier burns",
+  "when": "brazier_fed",
+  "expect": "brazier_lit",
+  "cancelled_by": "brazier_out",
+  "within_s": 0.5
+ },
+ {
+  "type": "counter_change",
+  "name": "taking an ember gives one",
+  "counter_events": [
+   "ember_taken",
+   "brazier_fed"
+  ],
+  "on": "ember_taken",
+  "change": 1,
+  "reset_on": [
+   "keeper_died"
+  ]
+ },
+ {
+  "type": "counter_change",
+  "name": "feeding a brazier costs one ember",
+  "counter_events": [
+   "ember_taken",
+   "brazier_fed"
+  ],
+  "on": "brazier_fed",
+  "change": -1,
+  "reset_on": [
+   "keeper_died"
+  ]
+ },
+ {
+  "type": "value_range",
+  "name": "health stays within 0..100",
+  "events": [
+   "keeper_healed",
+   "keeper_burned"
+  ],
+  "max": 100
+ }
+]
