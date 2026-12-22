@@ -6,7 +6,7 @@ calls: unity_status -> run_playtest -> wait_for_run -> find_bugs -> make_report.
 Needs the Unity bridge running (Editor with the bridge enabled, or headless):
     Unity.exe -batchmode -projectPath unity -playtestBridge -logFile bridge.log
 Run:
-    uv run python scripts/mcp_e2e.py --run-id mcp_e2e --bots 12 --duration 60 --time-scale 5
+    uv run python scripts/mcp_e2e.py --run-id mcp_e2e --bots 12 --duration 60
 """
 
 from __future__ import annotations
@@ -70,6 +70,6 @@ if __name__ == "__main__":
     p.add_argument("--bots", type=int, default=12)
     p.add_argument("--duration", type=float, default=60)
     p.add_argument("--seed", type=int, default=7)
-    p.add_argument("--time-scale", type=float, default=5)
+    p.add_argument("--time-scale", type=float, default=0.0)
     p.add_argument("--min-recall", type=float, default=0.6)
     sys.exit(asyncio.run(main(p.parse_args())))

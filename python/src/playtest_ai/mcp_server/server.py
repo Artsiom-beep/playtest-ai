@@ -107,7 +107,7 @@ def run_playtest(
     duration_s: float = 120.0,
     bot_type: str = "random",
     seed: int = 0,
-    time_scale: float = 1.0,
+    time_scale: float = 0.0,
     run_id: str | None = None,
     record_demos: bool = False,
     screenshots: bool = False,
@@ -120,7 +120,9 @@ def run_playtest(
         and random walkers alternating: best coverage + recall), 'npc' (walker
         leaders, each followed by a trained companion NPC; score with npc_quality) or
         'npc_teacher' (same, NPCs driven by the scripted teacher).
-    seed: 0 = random; fix it to reproduce a run. time_scale: speed-up (1-10).
+    seed: 0 = random; fix it to reproduce a run.
+    time_scale: 0 = as fast as possible (default; minutes of game time take seconds, and the same
+        seed gives the same run). 0.1-10 = fixed speed, 1 to watch the bots play.
     run_id: optional name (letters, digits, _ - .); generated when empty.
     record_demos: npc_teacher only, save imitation-learning demos to data/demos.
     screenshots: also save first-person screenshots, so find_bugs can look for visual bugs

@@ -55,6 +55,22 @@ against them. Unity numbers are means over 5 seeds × 16 random bots × 120 s
 | + fall position at the floor crossing, anomaly-score threshold | **96% ± 8%** | **80% ± 5%** | 7.0 | made for the RL explorer (below), rescored on the same runs |
 | Release level (6 m walls, seeded spawn jitter), fresh runs | **100%** | 70% ± 5% | 8.0 | new data, nothing tuned on it |
 
+### Speed
+
+An agent waits for every run, so runs go as fast as the machine allows (`time_scale` 0, the
+default): each frame advances the game by one physics step, however short the frame really was.
+Measured on Ember Keeper, 16 bots × 240 s of game time:
+
+| | Before (×5) | Now |
+|---|---|---|
+| Play | 48 s | **5 s** (14 s with screenshots) |
+| `find_bugs` on 1,920 screenshots | 5.7 s every call | 4.3 s, then about 1 s (features are cached) |
+| Same seed twice | different runs | **identical** telemetry (except fps) |
+
+Quality on fresh seeds 41–45 (5 runs each, 16 bots × 120 s): arena 98% recall / 96% precision,
+MechanicsLab 100% / 75%, Courtyard with injected bugs 86% / 84%. At ×5 on seeds 31–35 the last
+two were 100% / 70% and 85% / 92%. A game with heavy frames gains less.
+
 **The tool found real bugs nobody planted.** After the friction fix, most remaining "false"
 `stuck` findings clustered under the floating platforms and the raised end of the ramp: bot
 capsules wedged their heads under slab edges. Those were genuine level-design bugs. The level was
@@ -259,8 +275,8 @@ game: [docs/your-own-game.md](docs/your-own-game.md).
 - **A dash looks like a physics glitch** to the anomaly detector (2 false findings in the same runs).
 - **The visual model knows two art styles.** A new one needs its own training runs
   (`visual-train`, see Quick start), and even then flat untextured surfaces cause false findings.
-- **A seed is not a replay.** Physics at time scale 5 varies between runs, so compare builds over
-  several seeds, not one.
+- **One seed is one sample.** In fast mode the same seed gives the same run on the same machine,
+  but another seed can miss a bug, so compare builds over several seeds.
 - **Unity tests run locally only.** CI covers the Python side; Unity needs a license on the runner.
 - Developed on Windows with Unity 6000.3; other platforms are untested on the Unity side.
 
@@ -315,7 +331,7 @@ Headless (no Editor window), e.g. for benchmarks:
 ```powershell
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
 cd python
-uv run playtest-ai playtest --bots 16 --duration 120 --time-scale 5 --seed 1   # one seeded run
+uv run playtest-ai playtest --bots 16 --duration 120 --seed 1   # one seeded run, as fast as possible
 uv run playtest-ai benchmark mybench --seeds 5                                  # recall/precision over 5 seeds
 # Visual bug classifier: training runs with random visual bugs, then held-out runs of the level
 uv run playtest-ai benchmark vis_train --seeds 8 --first-seed 101 --bots 8 --screenshots --visual-bugs random
@@ -363,6 +379,7 @@ The model is still below its teacher.
 - [x] **Phase 8: any scene.** `scene` + `inject_bugs`: automatic session, spawns and play area from geometry, runtime bug injection; second level built from code; 89% recall / 75% precision on fresh courtyard seeds
 - [x] **Phase 9: mechanics.** Game events + rules (`check_rules`), bot actions (interact, dash), wall-clip detector, `MechanicsLab` with 3 planted mechanics bugs: all 3 found in 5 of 5 runs, no false mechanics findings
 - [x] **Phase 10: a separate game.** PlaytestAI as a package in another Unity project, driven over MCP: all 8 bugs found, 7.1 of 8 per run
+- [x] **Phase 11: speed.** As-fast-as-possible runs (default), cached screenshot features: 4 minutes of game time in 5 s instead of 48 s, same bugs found, and the same seed repeats the run exactly
 - [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

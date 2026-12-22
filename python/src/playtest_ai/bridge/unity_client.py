@@ -62,7 +62,7 @@ class UnityClient:
         duration_s: float,
         bot_type: str = "random",
         seed: int = 0,
-        time_scale: float = 1.0,
+        time_scale: float = 0.0,
         record_demos: bool = False,
         screenshots: bool = False,
         visual_bugs: str = "planted",

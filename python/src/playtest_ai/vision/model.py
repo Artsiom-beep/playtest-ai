@@ -8,7 +8,11 @@ on geometry.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import hashlib
+import os
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +23,15 @@ from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
 from playtest_ai.config import data_dir
 from playtest_ai.telemetry.schema import VISUAL_BUG_KINDS
+from playtest_ai.vision import features
 from playtest_ai.vision.features import FEATURE_NAMES, cell_features
-from playtest_ai.vision.shots import load_image, load_shots
+from playtest_ai.vision.shots import SHOTS_FILE, load_image, load_shots
 
 MODEL_FILE = "visual_classifier.joblib"
 # Released model: trained on vis_train + court_train (arena and courtyard, random visual bugs).
 BUNDLED_MODEL = Path(__file__).parent / "pretrained" / MODEL_FILE
+CELLS_CACHE = "cells_cache.npz"
+CACHE_VERSION = 1  # raise when the cached arrays change in a way features.py does not show
 NONE = "none"
 CLASSES = (NONE, *VISUAL_BUG_KINDS)
 
@@ -60,29 +67,67 @@ class CellData:
 
 
 def load_cells(run_dirs: list[Path]) -> CellData:
-    xs, ys, points, shot_ids, ts, bots = [], [], [], [], [], []
-    k = 0
-    for d in run_dirs:
-        for s in load_shots(d):
-            feats = cell_features(load_image(d, s), s)
-            keep = [i for i, h in enumerate(s.near) if h is not None]
-            xs.append(feats[keep])
-            ys += [s.labels[i] or NONE for i in keep]
-            points += [s.near[i] for i in keep]
-            shot_ids += [k] * len(keep)
-            ts += [s.t] * len(keep)
-            bots += [s.bot_id] * len(keep)
-            k += 1
-    if not xs:
+    """Cells of all shots of the given runs. Reading the images and computing features takes
+    seconds per run, so each run's result is cached next to its shots."""
+    parts = [p for p in (_run_cells(d) for d in run_dirs) if len(p.x)]
+    if not parts:
         raise ValueError("no screenshots in the given runs")
+    offset, shots = 0, []
+    for p in parts:  # shot numbers are per run in the cache, global in the result
+        shots.append(p.shot + offset)
+        offset += int(p.shot.max()) + 1
     return CellData(
-        x=np.vstack(xs),
-        y=np.array(ys),
-        points=np.array(points, dtype=float),
-        shot=np.array(shot_ids),
-        t=np.array(ts),
-        bot=np.array(bots),
+        x=np.vstack([p.x for p in parts]),
+        y=np.concatenate([p.y for p in parts]),
+        points=np.vstack([p.points for p in parts]),
+        shot=np.concatenate(shots),
+        t=np.concatenate([p.t for p in parts]),
+        bot=np.concatenate([p.bot for p in parts]),
     )
+
+
+def _run_cells(run_dir: Path) -> CellData:
+    key = _cache_key(run_dir)
+    cache = run_dir / CELLS_CACHE
+    if cache.is_file():
+        try:
+            with np.load(cache, allow_pickle=False) as z:
+                if str(z["key"]) == key:
+                    return CellData(**{f.name: z[f.name] for f in fields(CellData)})
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            pass  # damaged or from another version: compute again
+    shots = load_shots(run_dir)
+    # Threads: decoding and numpy release the GIL for most of the work.
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        feats = list(pool.map(lambda s: cell_features(load_image(run_dir, s), s), shots))
+    keep = [[i for i, h in enumerate(s.near) if h is not None] for s in shots]
+    n = [len(k) for k in keep]
+    data = CellData(
+        x=np.vstack([f[k] for f, k in zip(feats, keep, strict=True)])
+        if shots
+        else np.zeros((0, len(FEATURE_NAMES))),
+        y=np.array([s.labels[i] or NONE for s, k in zip(shots, keep, strict=True) for i in k], "U"),
+        points=np.array(
+            [s.near[i] for s, k in zip(shots, keep, strict=True) for i in k], dtype=float
+        ).reshape(-1, 3),
+        shot=np.repeat(np.arange(len(shots)), n),
+        t=np.repeat(np.array([s.t for s in shots], dtype=float), n),
+        bot=np.repeat(np.array([s.bot_id for s in shots], "U"), n),
+    )
+    try:
+        tmp = cache.with_name(f"{cache.stem}.{os.getpid()}.tmp.npz")
+        np.savez(tmp, key=key, **{f.name: getattr(data, f.name) for f in fields(CellData)})
+        tmp.replace(cache)  # never leaves a half-written cache behind
+    except OSError:
+        pass  # read-only run folder: works, just not faster next time
+    return data
+
+
+def _cache_key(run_dir: Path) -> str:
+    """Changes when the run is recorded again or the feature code changes."""
+    shots = (run_dir / SHOTS_FILE).stat()
+    code = hashlib.sha256(Path(features.__file__).read_bytes()).hexdigest()[:16]
+    return f"{CACHE_VERSION}:{code}:{shots.st_size}:{shots.st_mtime_ns}"
 
 
 def train(run_dirs: list[Path], seed: int = 0) -> VisualModel:

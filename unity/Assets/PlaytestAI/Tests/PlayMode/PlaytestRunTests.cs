@@ -91,10 +91,32 @@ namespace PlaytestAI.Tests
                 Assert.That(frames.Any(f => f.Contains($"\"bot_id\":\"bot_{i:00}\"")), $"bot_{i:00} has no frames");
         }
 
-        static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines, string scene = "TestArena")
+        [UnityTest, Timeout(120000)]
+        public IEnumerator FastRun_IsFastAndRepeatable()
+        {
+            var runs = new System.Collections.Generic.List<string[]>();
+            var started = Time.realtimeSinceStartup;
+            for (var i = 0; i < 2; i++)
+                yield return Run(new PlaytestRequest { run_id = $"playmode_fast{i}", bots = 8, duration_s = 60f, bot_type = "random" },
+                    l => runs.Add(l), speed: 0f);
+            Assert.That(Time.realtimeSinceStartup - started, Is.LessThan(40f), "2 x 60 s of game time");
+            Assert.AreEqual(0f, Time.captureDeltaTime, "speed not reset");
+
+            // Same seed, same run (all but the real frame rate). Only the first 3 s here: both runs
+            // share one Play Mode, so the physics engine is not fresh for the second one and tiny
+            // differences grow. Runs through the bridge start a new Play Mode and match to the end.
+            string[] Moves(string[] lines) => lines.Where(l => l.StartsWith("{\"type\":\"frame\""))
+                .Select(l => l.Substring(0, l.IndexOf(",\"fps\""))).ToArray();
+            var a = Moves(runs[0]);
+            Assert.That(a.Length, Is.GreaterThanOrEqualTo(8 * 599));
+            CollectionAssert.AreEqual(a.Take(8 * 30), Moves(runs[1]).Take(8 * 30));
+        }
+
+        static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines, string scene = "TestArena",
+            float speed = TimeScale)
         {
 #if UNITY_EDITOR
-            req.time_scale = TimeScale;
+            req.time_scale = speed;
             req.seed = 1;
             var pending = PlaytestPaths.PendingRequestFile;
             Directory.CreateDirectory(Path.GetDirectoryName(pending));
@@ -107,7 +129,7 @@ namespace PlaytestAI.Tests
             {
                 SceneManager.LoadScene(scene);
                 yield return null;
-                var deadline = Time.realtimeSinceStartup + req.duration_s / TimeScale + 30f;
+                var deadline = Time.realtimeSinceStartup + req.duration_s + 30f;
                 while ((PlaytestSession.Current == null || !PlaytestSession.Current.IsFinished)
                        && Time.realtimeSinceStartup < deadline)
                     yield return null;
@@ -120,6 +142,7 @@ namespace PlaytestAI.Tests
             finally
             {
                 Time.timeScale = 1f;
+                Time.captureDeltaTime = 0f;
                 PlaytestSession.SuppressStop = false;
             }
         }

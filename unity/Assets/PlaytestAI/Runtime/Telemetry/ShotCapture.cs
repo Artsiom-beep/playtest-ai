@@ -83,6 +83,7 @@ namespace PlaytestAI.Telemetry
             if (t < _next) return;
             _next += intervalS;
             if (_next < t) _next = t + intervalS;
+            TelemetryRecorder.Instance.IgnoreThisFrame = true;
             var bugs = FindObjectsByType<VisualBug>(FindObjectsSortMode.None);
             foreach (var bot in _bots)
                 if (bot != null) Capture(bot, t, bugs);

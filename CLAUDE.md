@@ -28,7 +28,7 @@ cd python; uv sync; uv run pytest; uv run ruff check .; uv run ruff format .
 uv run playtest-ai synth --run-id demo; uv run playtest-ai analyze demo
 # Headless playtest server + benchmark (Detector changes: rescore stored runs, no Unity needed):
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
-uv run playtest-ai benchmark <name> --seeds 5 --bots 16 --duration 120 --time-scale 5
+uv run playtest-ai benchmark <name> --seeds 5 --bots 16 --duration 120
 uv run playtest-ai benchmark <new_name> --rescore <old_name>
 # Visual classifier: train on random visual bugs, test on the level's fixed ones (never tune on them)
 uv run playtest-ai benchmark vis_train --seeds 8 --first-seed 101 --bots 8 --screenshots --visual-bugs random
@@ -40,7 +40,7 @@ uv run playtest-ai benchmark court_test --scene Courtyard --inject-bugs 1 --seed
 uv run playtest-ai visual-train vis_train court_train --test-prefix vis_test court_test
 # Mechanics (levers, doors, keys, dash; rules over game events):
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.MechanicsLabBuilder.Build
-uv run playtest-ai benchmark mech_test --scene MechanicsLab --seeds 5 --bots 16 --duration 120 --time-scale 5
+uv run playtest-ai benchmark mech_test --scene MechanicsLab --seeds 5 --bots 16 --duration 120
 # ML-Agents training (separate env in python/training, player build, see docs/npc-learning.md):
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -quit -projectPath unity -executeMethod PlaytestAI.Editor.PlayerBuilder.BuildTrainingPlayer
 ./python/training/train.ps1 -Behavior Explorer -RunId explorer_v1   # or -Behavior Npc

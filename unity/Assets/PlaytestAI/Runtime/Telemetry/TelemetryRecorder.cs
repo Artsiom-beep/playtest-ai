@@ -105,13 +105,26 @@ namespace PlaytestAI.Telemetry
         }
 
         int _frames;
-        float _smoothUnscaledDt;
+        double _lastFrameAt, _realSeconds;
+        int _realFrames;
+        float _fps;
+
+        /// <summary>Set by our own expensive work (screenshots): the frame says nothing about the game.</summary>
+        public bool IgnoreThisFrame { get; set; }
 
         void Update()
         {
-            // Real frame time (not scaled by Time.timeScale), exponentially smoothed.
-            var dt = Time.unscaledDeltaTime;
-            _smoothUnscaledDt = _smoothUnscaledDt <= 0f ? dt : Mathf.Lerp(_smoothUnscaledDt, dt, 0.1f);
+            // Real frame time by the wall clock: Time.unscaledDeltaTime is the simulated step in
+            // fast runs. Averaged between two samples, so a slow place is charged to the bots
+            // that are there now (a longer average would still show it when they have left).
+            var now = Time.realtimeSinceStartupAsDouble;
+            if (_lastFrameAt > 0 && !IgnoreThisFrame)
+            {
+                _realSeconds += now - _lastFrameAt;
+                _realFrames++;
+            }
+            IgnoreThisFrame = false;
+            _lastFrameAt = now;
         }
 
         void FixedUpdate()
@@ -122,10 +135,12 @@ namespace PlaytestAI.Telemetry
             // Advance on a fixed grid so the effective rate stays at tickHz (no drift).
             _nextSample += 1f / tickHz;
             if (_nextSample < t) _nextSample = t + 1f / tickHz;
-            var fps = _smoothUnscaledDt > 0f ? 1f / _smoothUnscaledDt : 0f;
+            if (_realFrames > 0 && _realSeconds > 0) _fps = (float)(_realFrames / _realSeconds);
+            _realFrames = 0;
+            _realSeconds = 0;
             foreach (var s in _sources)
             {
-                _writer.WriteLine(TelemetryJson.Frame(t, s.BotId, s.Position, s.Velocity, s.Grounded, s.Input, fps));
+                _writer.WriteLine(TelemetryJson.Frame(t, s.BotId, s.Position, s.Velocity, s.Grounded, s.Input, _fps));
                 _frames++;
             }
         }

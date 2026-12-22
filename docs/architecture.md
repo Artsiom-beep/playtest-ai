@@ -85,13 +85,14 @@ and it serves the same HTTP API. Benchmarks and CI use this:
 
 ```powershell
 & "C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" -batchmode -projectPath unity -playtestBridge -logFile bridge.log
-cd python; uv run playtest-ai benchmark p1_random --seeds 5 --bots 16 --duration 120 --time-scale 5
+cd python; uv run playtest-ai benchmark p1_random --seeds 5 --bots 16 --duration 120
 ```
 
-Each run is seeded (`seed`: spawns, bot decisions, injected bug positions), and `time_scale`
-speeds up game time (physics keeps its fixed timestep). A seed is not a replay: at time scale 5
-the number of physics steps per frame varies, so the same seed plays out differently (arena,
-seed 1: 3 bots fell into the stuck trap in one run, none in another).
+Each run is seeded (`seed`: spawns, bot decisions, injected bug positions). `time_scale` 0 (the
+default) runs as fast as the machine can: `Time.captureDeltaTime` is one physics step, so every
+frame is exactly one step and the same seed repeats the run (checked on the arena and Ember
+Keeper). With a fixed speed (0.1-10) the number of physics steps per frame depends on real time,
+so a seed is not a replay. `fps` in the telemetry is wall-clock time either way.
 Compare benchmarks over 5 seeds, not single runs. A run is complete when `run_complete.json`
 appears next to the telemetry.
 

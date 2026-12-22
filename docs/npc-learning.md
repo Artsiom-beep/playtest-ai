@@ -67,7 +67,7 @@ cd python; uv run playtest-ai benchmark p4_explorer --bot-type explorer --seeds 
 1. **Teacher demonstrations.** Leaders are random walkers; each has an NPC driven by the
    scripted teacher (`NpcAgent.Heuristic`: walk to the leader, jump when it is above).
    ```powershell
-   cd python; uv run playtest-ai playtest --bot-type npc_teacher --record-demos --bots 8 --duration 300 --time-scale 5 --seed 1
+   cd python; uv run playtest-ai playtest --bot-type npc_teacher --record-demos --bots 8 --duration 300 --seed 1
    ```
    Demos land in `data/demos/*.demo`. While recording, 30% of the teacher's decisions are
    executed as a random move, but the demo stores what the teacher *wanted* to do (DART,
@@ -86,13 +86,13 @@ cd python; uv run playtest-ai benchmark p4_explorer --bot-type explorer --seeds 
 3. **Evaluation** on identical seeds:
    ```powershell
    cd python
-   uv run playtest-ai playtest --bot-type npc_teacher --run-id npc_teacher_eval --seed 42 --bots 8 --duration 180 --time-scale 5
-   uv run playtest-ai playtest --bot-type npc --run-id npc_model_eval --seed 42 --bots 8 --duration 180 --time-scale 5
+   uv run playtest-ai playtest --bot-type npc_teacher --run-id npc_teacher_eval --seed 42 --bots 8 --duration 180
+   uv run playtest-ai playtest --bot-type npc --run-id npc_model_eval --seed 42 --bots 8 --duration 180
    uv run playtest-ai npc-quality npc_teacher_eval; uv run playtest-ai npc-quality npc_model_eval
    ```
    or the seeded benchmark used for the table below:
    ```powershell
-   uv run playtest-ai npc-benchmark release_npc_v6 --bot-type npc --seeds 3 --pairs 8 --duration 120 --time-scale 5
+   uv run playtest-ai npc-benchmark release_npc_v6 --bot-type npc --seeds 3 --pairs 8 --duration 120
    ```
 
 ### Results

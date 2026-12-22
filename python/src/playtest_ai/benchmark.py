@@ -97,7 +97,7 @@ def run_unity(
     seeds: list[int],
     bots: int = 16,
     duration_s: float = 120.0,
-    time_scale: float = 5.0,
+    time_scale: float = 0.0,
     bot_type: str = "random",
     screenshots: bool = False,
     visual_bugs: str = "planted",
@@ -133,7 +133,7 @@ def run_unity(
             scene=scene,
             inject_bugs=inject_bugs,
         )
-        status = tools.wait_for_run(run_id, timeout_s=duration_s / time_scale * 4 + 120)
+        status = tools.wait_for_run(run_id, timeout_s=tools.run_timeout_s(duration_s, time_scale))
         if status["state"] != "complete":
             raise RuntimeError(f"run {run_id} did not complete: {status}")
         _wait_until_idle()
@@ -165,7 +165,7 @@ def _wait_until_idle(timeout_s: float = 60.0) -> None:
                 return
         except (UnityBridgeError, httpx.HTTPError):
             pass  # not up yet
-        time.sleep(1.0)
+        time.sleep(0.2)
     raise RuntimeError(f"Unity bridge not idle after {timeout_s:.0f} s")
 
 
@@ -175,7 +175,7 @@ def run_npc_unity(
     bot_type: str = "npc",
     pairs: int = 8,
     duration_s: float = 180.0,
-    time_scale: float = 5.0,
+    time_scale: float = 0.0,
 ) -> dict[str, Any]:
     """Companion-NPC benchmark: same seeds for "npc" (trained) and "npc_teacher" (scripted)."""
     if bot_type not in ("npc", "npc_teacher"):
@@ -186,7 +186,7 @@ def run_npc_unity(
         _wait_until_idle(timeout_s=300)
         print(f"[npc-benchmark] {run_id}: starting", flush=True)
         tools.run_playtest(pairs, duration_s, bot_type, seed, time_scale, run_id)
-        status = tools.wait_for_run(run_id, timeout_s=duration_s / time_scale * 4 + 120)
+        status = tools.wait_for_run(run_id, timeout_s=tools.run_timeout_s(duration_s, time_scale))
         if status["state"] != "complete":
             raise RuntimeError(f"run {run_id} did not complete: {status}")
         run_ids.append(run_id)

@@ -31,7 +31,7 @@ ready when `uv run playtest-ai unity-status` says `"ready": true`. Then:
 ```powershell
 cd python
 $env:PLAYTEST_DATA_DIR = "$PWD\..\examples\EmberKeeper\PlaytestData"
-uv run playtest-ai playtest --run-id ember1 --scene EmberLevel --bots 16 --duration 240 --time-scale 5
+uv run playtest-ai playtest --run-id ember1 --scene EmberLevel --bots 16 --duration 240
 uv run playtest-ai analyze ember1
 ```
 

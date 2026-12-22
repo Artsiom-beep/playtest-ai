@@ -158,7 +158,7 @@ def run_playtest(
     duration_s: float = 120.0,
     bot_type: str = "random",
     seed: int = 0,
-    time_scale: float = 1.0,
+    time_scale: float = 0.0,
     run_id: str | None = None,
     record_demos: bool = False,
     screenshots: bool = False,
@@ -189,8 +189,8 @@ def run_playtest(
         raise ValueError("duration_s must be between 5 and 3600")
     if bot_type not in BOT_TYPES:
         raise ValueError(f"bot_type must be one of {BOT_TYPES}")
-    if not 0.1 <= time_scale <= 10:
-        raise ValueError("time_scale must be between 0.1 and 10")
+    if time_scale != 0 and not 0.1 <= time_scale <= 10:
+        raise ValueError("time_scale must be 0 (as fast as possible) or between 0.1 and 10")
     if not 0 <= seed <= 1_000_000:
         raise ValueError("seed must be between 0 and 1000000")
     if record_demos and bot_type != "npc_teacher":
@@ -214,7 +214,8 @@ def run_playtest(
     return {
         "run_id": run_id,
         "unity": reply,
-        "expected_wall_time_s": round(duration_s / time_scale, 1),
+        # Fast runs take what the machine needs, usually a few seconds.
+        "expected_wall_time_s": round(duration_s / time_scale, 1) if time_scale else None,
     }
 
 
@@ -234,7 +235,12 @@ def run_status(run_id: str) -> dict[str, Any]:
     return {"run_id": run_id, "state": "pending"}
 
 
-def wait_for_run(run_id: str, timeout_s: float = 600.0, poll_s: float = 1.0) -> dict[str, Any]:
+def run_timeout_s(duration_s: float, time_scale: float) -> float:
+    """When to give up on a run. A fast run (0) of a heavy game may be no faster than real time."""
+    return duration_s / (time_scale or 1.0) * 4 + 120
+
+
+def wait_for_run(run_id: str, timeout_s: float = 600.0, poll_s: float = 0.1) -> dict[str, Any]:
     """Block until the run is complete or the timeout expires."""
     deadline = time.monotonic() + timeout_s
     while True:

@@ -32,7 +32,12 @@ namespace PlaytestAI.Session
         public string bot_type = "random";
         /// <summary>0 = pick from the clock. Same seed + same build = same bot decisions.</summary>
         public int seed;
-        /// <summary>Game-time speed-up for faster runs (physics stays at fixed timestep).</summary>
+        /// <summary>
+        /// Game-time speed-up (physics stays at its fixed timestep). 0 = as fast as this machine
+        /// can: every frame advances the game by exactly one physics step, however short the frame
+        /// really was. The game sees a steady 50 fps, so nothing breaks at high speed, a heavy game
+        /// simply gets less speed-up, and the same seed gives the same run.
+        /// </summary>
         public float time_scale = 1f;
         /// <summary>
         /// ML-Agents training (player build started by mlagents-learn): no telemetry, no time
@@ -127,7 +132,7 @@ namespace PlaytestAI.Session
             ShotCapture shots = null;
             if (!Request.training)
             {
-                Time.timeScale = Request.time_scale;
+                yield return SetSpeed(Request.time_scale);
                 recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, Area);
                 if (Request.screenshots)
                 {
@@ -154,10 +159,46 @@ namespace PlaytestAI.Session
             yield return new WaitForSeconds(Request.duration_s);
             if (shots != null) shots.End();
             recorder.End(); // last: writes run_complete.json, which Python waits for
-            Time.timeScale = 1f;
+            ResetSpeed();
             IsFinished = true;
             if (stopWhenDone && !SuppressStop) Stop();
         }
+
+        int _vSync = -1, _targetFps;
+
+        IEnumerator SetSpeed(float scale)
+        {
+            if (scale > 0f)
+            {
+                Time.timeScale = scale;
+                yield break;
+            }
+            Time.timeScale = 1f;
+            // The display must not slow the run down.
+            _vSync = QualitySettings.vSyncCount;
+            _targetFps = Application.targetFrameRate;
+            QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = -1;
+            // Loading the scene took a random time, so frames lie at a random point between two
+            // physics steps. One longer or shorter frame puts them in the middle: exactly one step
+            // per frame from here on, and the same run every time.
+            var step = Time.fixedDeltaTime;
+            Time.captureDeltaTime = 1.5f * step - (Time.time - Time.fixedTime);
+            yield return null;
+            Time.captureDeltaTime = step;
+        }
+
+        void ResetSpeed()
+        {
+            Time.timeScale = 1f;
+            Time.captureDeltaTime = 0f;
+            if (_vSync < 0) return;
+            QualitySettings.vSyncCount = _vSync;
+            Application.targetFrameRate = _targetFps;
+            _vSync = -1;
+        }
+
+        void OnDestroy() => ResetSpeed(); // Play Mode stopped by hand
 
         /// <summary>
         /// The scene's spawn points if it has some (the arena), otherwise walkable floor found by
@@ -276,7 +317,7 @@ namespace PlaytestAI.Session
                 req.run_id = "manual_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss");
             req.bots = Mathf.Clamp(req.bots, 1, 64);
             if (req.seed == 0) req.seed = Environment.TickCount & 0x7fff;
-            req.time_scale = req.time_scale <= 0f ? 1f : Mathf.Clamp(req.time_scale, 0.1f, 10f);
+            if (req.time_scale != 0f) req.time_scale = Mathf.Clamp(req.time_scale, 0.1f, 10f);
             return req;
         }
 

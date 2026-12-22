@@ -14,6 +14,8 @@ from playtest_ai.synthetic import generate_run
 from playtest_ai.vision import model as vision_model
 from playtest_ai.vision.shots import has_shots
 
+SPEED_HELP = "0 = as fast as possible (default), 0.1-10 = fixed speed"
+
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="playtest-ai")
@@ -31,7 +33,7 @@ def main(argv: list[str] | None = None) -> None:
     play.add_argument("--duration", type=float, default=60.0)
     play.add_argument("--bot-type", default="random", choices=list(tools.BOT_TYPES))
     play.add_argument("--seed", type=int, default=0)
-    play.add_argument("--time-scale", type=float, default=1.0)
+    play.add_argument("--time-scale", type=float, default=0.0, help=SPEED_HELP)
     play.add_argument("--no-wait", action="store_true", help="Return right after starting")
     play.add_argument(
         "--record-demos", action="store_true", help="npc_teacher: save demos to data/demos"
@@ -43,7 +45,7 @@ def main(argv: list[str] | None = None) -> None:
     bench.add_argument("--seeds", type=int, default=5)
     bench.add_argument("--bots", type=int, default=16)
     bench.add_argument("--duration", type=float, default=120.0)
-    bench.add_argument("--time-scale", type=float, default=5.0)
+    bench.add_argument("--time-scale", type=float, default=0.0, help=SPEED_HELP)
     bench.add_argument("--bot-type", default="random", choices=list(tools.BOT_TYPES))
     bench.add_argument(
         "--rescore", metavar="RUN_PREFIX", help="Only re-score existing runs <prefix>_s*"
@@ -67,7 +69,7 @@ def main(argv: list[str] | None = None) -> None:
     nb.add_argument("--seeds", type=int, default=3)
     nb.add_argument("--pairs", type=int, default=8)
     nb.add_argument("--duration", type=float, default=180.0)
-    nb.add_argument("--time-scale", type=float, default=5.0)
+    nb.add_argument("--time-scale", type=float, default=0.0, help=SPEED_HELP)
 
     rg = sub.add_parser("regress", help="Build-to-build check: compare run sets <prefix>_s*")
     rg.add_argument("baseline", help="Run-set prefix of the baseline build")
@@ -107,7 +109,7 @@ def main(argv: list[str] | None = None) -> None:
         )
         print(json.dumps(started, indent=2))
         if not args.no_wait:
-            timeout = started["expected_wall_time_s"] * 3 + 120
+            timeout = tools.run_timeout_s(args.duration, args.time_scale)
             status = tools.wait_for_run(started["run_id"], timeout_s=timeout)
             print(json.dumps(status, indent=2))
             if status["state"] != "complete":

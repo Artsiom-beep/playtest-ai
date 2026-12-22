@@ -51,7 +51,7 @@ namespace PlaytestAI.Editor.Bridge
         static volatile string _acceptedRunId = "";
         static volatile string _runningRunId = "";
         static double _scenesAt = -100.0;
-        const double SettleSeconds = 2.0; // Editor must be idle this long after a (re)load
+        const double SettleSeconds = 0.5; // Editor must be idle this long after a (re)load
 
         static PlaytestBridgeServer()
         {
@@ -116,9 +116,10 @@ namespace PlaytestAI.Editor.Bridge
                        EditorApplication.isPlayingOrWillChangePlaymode;
             if (busy) _loadedAt = EditorApplication.timeSinceStartup;
             _playing = EditorApplication.isPlayingOrWillChangePlaymode;
-            _ready = _listener != null && !busy && EditorApplication.timeSinceStartup - _loadedAt > SettleSeconds;
+            // Not ready before the scene list is read: every request would be an unknown scene.
+            _ready = _listener != null && !busy && _scenesAt > 0.0 && EditorApplication.timeSinceStartup - _loadedAt > SettleSeconds;
 
-            if (EditorApplication.timeSinceStartup - _scenesAt > 5.0 && !busy)
+            if ((_scenesAt <= 0.0 || EditorApplication.timeSinceStartup - _scenesAt > 5.0) && !busy)
             {
                 _scenes = AssetDatabase.FindAssets("t:Scene", new[] { "Assets" })
                     .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p, StringComparer.Ordinal).ToArray();

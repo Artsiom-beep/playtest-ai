@@ -107,3 +107,22 @@ def test_check_rules_runs_an_agents_own_rules(synthetic_run, data_dir: Path) -> 
         tools.check_rules("t1", [{**rule, "when": "../etc"}])
     with pytest.raises(ValueError):
         tools.check_rules("t1", [rule] * 101)
+
+
+def test_time_scale_zero_means_as_fast_as_possible(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = []
+
+    class Client:
+        def start_playtest(self, *args: object) -> dict:
+            sent.append(args)
+            return {"accepted": True}
+
+    monkeypatch.setattr(tools, "UnityClient", Client)
+    assert tools.run_playtest(run_id="fast")["expected_wall_time_s"] is None
+    assert tools.run_playtest(run_id="slow", duration_s=60, time_scale=2)[
+        "expected_wall_time_s"
+    ] == pytest.approx(30)
+    assert [a[5] for a in sent] == [0, 2]
+    assert tools.run_timeout_s(60, 0) > 60  # a heavy game may be no faster than real time
+    with pytest.raises(ValueError, match="as fast as possible"):
+        tools.run_playtest(run_id="r", time_scale=50)

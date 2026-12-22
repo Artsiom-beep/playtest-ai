@@ -160,3 +160,28 @@ def test_a_kind_missing_from_training_gets_probability_zero(tmp_path: Path) -> N
     assert p.shape[1] == len(vmodel.CLASSES)
     assert p[:, vmodel.CLASSES.index("missing_material")].max() == 0
     assert np.allclose(p.sum(axis=1), 1)
+
+
+def test_cells_are_cached_until_the_run_or_the_code_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = tmp_path / "r"
+    write_shots(run, [SynthBug("missing_material", 0.0, 0.0, 1.5)], n_shots=20, seed=1)
+    first = vmodel.load_cells([run])
+    calls = []
+    real = vmodel.cell_features
+    monkeypatch.setattr(vmodel, "cell_features", lambda *a: calls.append(1) or real(*a))
+
+    again = vmodel.load_cells([run, run])  # two runs: shot numbers must not collide
+    assert not calls
+    assert np.array_equal(again.x, np.vstack([first.x, first.x]))
+    assert len(set(again.shot.tolist())) == 2 * len(set(first.shot.tolist()))
+    for name in ("y", "points", "t", "bot"):
+        assert np.array_equal(getattr(again, name)[: len(first.x)], getattr(first, name))
+
+    (run / vmodel.CELLS_CACHE).write_bytes(b"damaged")
+    vmodel.load_cells([run])
+    assert len(calls) == 20
+    write_shots(run, [], n_shots=25, seed=2)
+    vmodel.load_cells([run])
+    assert len(calls) == 45
