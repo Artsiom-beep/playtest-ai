@@ -17,7 +17,9 @@ First public version.
 - **The agent directs the bots:** goals, rules and named places per scene; each run can test only some
   mechanics or one part of the level; bots look for ways round what is locked.
 - **Says what it did not test:** rules nobody reached, events that never came, parts of the level
-  without bots.
+  without bots, the largest pieces of floor nobody visited.
+- **Copes with games made for one player:** pauses and scene changes do not end a run, a run that
+  cannot start says why, script fields that point at nothing are listed.
 - **MCP server:** an AI agent can start runs, read findings, state its own rules, compare builds
   and make reports.
 - **Learning agents:** PPO + curiosity explorer, companion NPC (BC + GAIL, then PPO).

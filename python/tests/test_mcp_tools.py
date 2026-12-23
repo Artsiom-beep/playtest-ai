@@ -126,3 +126,31 @@ def test_time_scale_zero_means_as_fast_as_possible(monkeypatch: pytest.MonkeyPat
     assert tools.run_timeout_s(60, 0) > 60  # a heavy game may be no faster than real time
     with pytest.raises(ValueError, match="as fast as possible"):
         tools.run_playtest(run_id="r", time_scale=50)
+
+
+def test_a_run_that_could_not_start_is_reported_at_once(data_dir: Path) -> None:
+    # A game script that broke the start used to leave wait_for_run waiting for its timeout.
+    folder = data_dir / "runs" / "r2"
+    folder.mkdir(parents=True)
+    (folder / tools.COMPLETE_MARKER).write_text(
+        '{"run_id":"r2","error":"NullReferenceException: no hero"}', encoding="utf-8"
+    )
+    status = tools.wait_for_run("r2", timeout_s=5)
+    assert status["state"] == "failed"
+    assert "no hero" in status["error"]
+
+
+def test_find_bugs_lists_empty_references_and_places_without_bots(data_dir: Path) -> None:
+    from playtest_ai.synthetic import generate_run
+
+    file = generate_run(data_dir / "runs", run_id="r3", bots=2, duration_s=20.0)
+    with file.open("a", encoding="utf-8") as fh:
+        fh.write('{"type":"walkable","points":[[500,1,500],[502,1,500],[504,1,500]]}\n')
+        fh.write(
+            '{"type":"event","t":19,"bot_id":"world","name":"empty_reference",'
+            '"data":{"subject":"Barrier.wall on Shrine"}}\n'
+        )
+    result = tools.find_bugs("r3")
+    assert result["empty_references"] == ["Barrier.wall on Shrine"]
+    assert result["not_visited"][0]["position"] == [502.0, 1.0, 500.0]
+    assert result["coverage"]["floor_coverage"] == 0.0

@@ -65,6 +65,14 @@ namespace PlaytestAI.Tests
         }
 
         [Test]
+        public void Walkable_MatchesPythonSchemaFixture()
+        {
+            // Same string as UNITY_WALKABLE in python/tests/test_schema.py.
+            Assert.AreEqual("{\"type\":\"walkable\",\"points\":[[1,1,-3],[3,1.5,-3]]}",
+                TelemetryJson.Walkable(new[] { new Vector3(1f, 1f, -3f), new Vector3(3f, 1.5f, -3f) }));
+        }
+
+        [Test]
         public void VisibleBox_MatchesPythonSchemaFixture()
         {
             // Same string as UNITY_VISIBLE_BOX in python/tests/test_schema.py.

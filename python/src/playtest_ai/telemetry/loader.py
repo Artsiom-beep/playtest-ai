@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import duckdb
@@ -15,6 +15,7 @@ from playtest_ai.telemetry.schema import (
     Meta,
     PlantedBug,
     VisibleBox,
+    Walkable,
     parse_line,
 )
 
@@ -28,6 +29,8 @@ class RunData:
     visible_boxes: list[VisibleBox]
     frames: pl.DataFrame  # columns: t, bot_id, x, y, z, vx, vy, vz, grounded, ix, iz, jump, fps
     events: pl.DataFrame  # columns: t, bot_id, name, subject, value
+    # Floor points bots could reach; empty for runs written before they existed.
+    walkable: list[tuple[float, float, float]] = field(default_factory=list)
 
     def to_duckdb(self) -> duckdb.DuckDBPyConnection:
         """In-memory DuckDB with `frames` and `events` tables, for ad-hoc SQL analysis."""
@@ -43,6 +46,7 @@ def load_run(path: Path) -> RunData:
     meta: Meta | None = None
     bugs: list[PlantedBug] = []
     boxes: list[VisibleBox] = []
+    walkable: list[tuple[float, float, float]] = []
     frames: list[Frame] = []
     events: list[Event] = []
 
@@ -60,6 +64,8 @@ def load_run(path: Path) -> RunData:
                 bugs.append(rec)
             elif isinstance(rec, VisibleBox):
                 boxes.append(rec)
+            elif isinstance(rec, Walkable):
+                walkable += rec.points
             elif isinstance(rec, Frame):
                 frames.append(rec)
             else:
@@ -115,7 +121,12 @@ def load_run(path: Path) -> RunData:
         schema=EVENT_SCHEMA,
     )
     return RunData(
-        meta=meta, planted_bugs=bugs, visible_boxes=boxes, frames=frame_df, events=event_df
+        meta=meta,
+        planted_bugs=bugs,
+        visible_boxes=boxes,
+        frames=frame_df,
+        events=event_df,
+        walkable=walkable,
     )
 
 

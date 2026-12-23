@@ -137,8 +137,73 @@ namespace PlaytestAI.Tests
                 StringAssert.IsMatch("\"bot_id\":\"bot_0[1357]\"", l);
         }
 
+        /// <summary>A barrier somebody forgot to connect, and a game that pauses and changes scenes.</summary>
+        class RudeGame : MonoBehaviour
+        {
+            public Collider wall;
+            public Transform door;
+            [HideInInspector] public Transform cached;
+
+            void Awake() => door = transform;
+
+            IEnumerator Start()
+            {
+                yield return new WaitForSeconds(2f);
+                Time.timeScale = 0f; // "Game over, press any key"
+                yield return new WaitForSeconds(2f);
+                SceneManager.LoadScene("TestArena");
+            }
+        }
+
+        [UnityTest, Timeout(120000)]
+        public IEnumerator AGameThatPausesAndLoadsScenes_DoesNotEndTheRun()
+        {
+            string[] lines = null;
+            yield return Run(new PlaytestRequest { run_id = "playmode_rude", bots = 4, duration_s = 20f, bot_type = "random" },
+                l => lines = l, "Courtyard", speed: 0f, onStart: () => new GameObject("Gate").AddComponent<RudeGame>());
+
+            Assert.That(lines.Count(l => l.StartsWith("{\"type\":\"frame\"")), Is.GreaterThan(4 * 20 * 10 * 0.8f), "cut short");
+            Assert.AreEqual("Courtyard", SceneManager.GetActiveScene().name);
+            Assert.AreEqual(1, lines.Count(l => l.Contains("setup_problem") && l.Contains("paused itself")));
+            Assert.AreEqual(1, lines.Count(l => l.Contains("setup_problem") && l.Contains("load scene 'TestArena'")));
+            var empty = lines.Where(l => l.Contains("\"empty_reference\"") && l.Contains("RudeGame")).ToArray();
+            Assert.AreEqual(1, empty.Length, "wall only: door is filled when the game starts, cached is hidden");
+            StringAssert.Contains("RudeGame.wall on 'Gate' (1 of 1)", empty[0]);
+            Assert.AreEqual(1, lines.Count(l => l.StartsWith("{\"type\":\"walkable\"")));
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator ARunThatCannotStart_SaysSoAtOnce()
+        {
+#if UNITY_EDITOR
+            var marker = Path.Combine(PlaytestPaths.RunsDir, "playmode_broken", "run_complete.json");
+            if (File.Exists(marker)) File.Delete(marker);
+            Directory.CreateDirectory(Path.GetDirectoryName(PlaytestPaths.PendingRequestFile));
+            File.WriteAllText(PlaytestPaths.PendingRequestFile,
+                JsonUtility.ToJson(new PlaytestRequest { run_id = "playmode_broken", time_scale = 1f }));
+            PlaytestSession.SuppressStop = true;
+            LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("no prefab"));
+            var go = new GameObject("Broken session");
+            try
+            {
+                go.AddComponent<PlaytestAI.Telemetry.TelemetryRecorder>();
+                var session = go.AddComponent<PlaytestSession>(); // without bot prefabs
+                for (var i = 0; i < 10 && !session.IsFinished; i++) yield return null;
+                StringAssert.Contains("\"error\":\"InvalidOperationException: no prefab", File.ReadAllText(marker));
+            }
+            finally
+            {
+                PlaytestSession.SuppressStop = false;
+                Object.Destroy(go);
+            }
+            yield return null;
+#else
+            yield break;
+#endif
+        }
+
         static IEnumerator Run(PlaytestRequest req, System.Action<string[]> onLines, string scene = "TestArena",
-            float speed = TimeScale)
+            float speed = TimeScale, System.Action onStart = null)
         {
 #if UNITY_EDITOR
             req.time_scale = speed;
@@ -154,6 +219,7 @@ namespace PlaytestAI.Tests
             {
                 SceneManager.LoadScene(scene);
                 yield return null;
+                onStart?.Invoke();
                 var deadline = Time.realtimeSinceStartup + req.duration_s + 30f;
                 while ((PlaytestSession.Current == null || !PlaytestSession.Current.IsFinished)
                        && Time.realtimeSinceStartup < deadline)

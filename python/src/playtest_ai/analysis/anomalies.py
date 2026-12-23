@@ -34,6 +34,7 @@ def motion_features(frames: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
         implied_speed=(pl.col("dx") ** 2 + pl.col("dy") ** 2 + pl.col("dz") ** 2).sqrt()
         / pl.col("dt"),
         accel=pl.col("speed").diff().over("bot_id").abs() / pl.col("dt"),
+        push=pl.col("speed").diff().over("bot_id") / pl.col("dt"),
     ).drop_nulls("accel")
     if respawns.height:
         df = df.join_asof(
@@ -47,6 +48,12 @@ def motion_features(frames: pl.DataFrame, events: pl.DataFrame) -> pl.DataFrame:
     return df
 
 
+# How much harder than usual (99th percentile of this run's own changes of speed) a push must be.
+# In 138 stored runs all 63 real findings were >= 4.0; 49 of 54 false ones were <= 2.8, among them
+# all 47 from a stranger's game, whose player and mushrooms simply jump higher than ours.
+MIN_KICK = 3.5
+KICK_RADIUS_M = 3.0
+
 FEATURES = ["speed", "implied_speed", "accel", "vy"]
 
 
@@ -58,6 +65,7 @@ def find_physics_anomalies(
     min_bots: int = 2,
     kill_y: float | None = None,
     min_score: float = 0.79,
+    min_kick: float = MIN_KICK,
 ) -> list[Finding]:
     """`min_bots`: a real physics bug is reproducible, so it must affect at least this many
     different bots at the same place. One-off outliers (a single awkward landing) are dropped.
@@ -68,7 +76,12 @@ def find_physics_anomalies(
     `min_score`: IsolationForest anomaly score (0.5 = ordinary, near 1 = isolated) a finding
     must reach. `contamination` alone always flags its top 0.2% of frames, even in runs with no
     bug, e.g. the RL explorer's normal jumps. Over 25 benchmark runs every real anomaly scored
-    >= 0.81 and every false one <= 0.77."""
+    >= 0.81 and every false one <= 0.77.
+
+    `min_kick`: the score only says "rare in this run", and the rarest thing in a healthy game is
+    its highest jump. So some frame there must also gain speed `min_kick` times faster than the
+    99th percentile of changes in the same run. Gain, not lose: a bot thrown by a broken pad lands
+    just as hard somewhere else, and that is still the pad's bug."""
     if kill_y is not None:
         frames = frames.filter(pl.col("y") >= kill_y)
     feats = motion_features(frames, events)
@@ -87,8 +100,22 @@ def find_physics_anomalies(
         "physics_anomaly", hits, eps=3.0, details="Outlier in speed/acceleration (IsolationForest)."
     )
     findings = [f for f in findings if len(f.bot_ids) >= min_bots]
+    usual = float(np.quantile(feats["accel"].to_numpy(), 0.99))
     ox, oz, osc = (outliers[c].to_numpy() for c in ("x", "z", "score"))
+    kicks = []
     for f in findings:
         near = np.hypot(ox - f.position[0], oz - f.position[2]) <= 3.0
         f.score = round(float(osc[near].max()), 3) if near.any() else 0.0
-    return [f for f in findings if f.score >= min_score]
+        there = feats.filter(
+            pl.col("bot_id").is_in(f.bot_ids)
+            & (
+                (pl.col("x") - f.position[0]) ** 2 + (pl.col("z") - f.position[2]) ** 2
+                <= KICK_RADIUS_M**2
+            )
+        )
+        kicks.append(float(there["push"].max() or 0.0))
+    return [
+        f
+        for f, kick in zip(findings, kicks, strict=True)
+        if f.score >= min_score and kick >= min_kick * usual
+    ]

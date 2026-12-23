@@ -5,7 +5,14 @@ from pathlib import Path
 import pytest
 
 from playtest_ai.telemetry.loader import load_run
-from playtest_ai.telemetry.schema import Frame, Meta, VisibleBox, parse_line, parse_shot
+from playtest_ai.telemetry.schema import (
+    Frame,
+    Meta,
+    VisibleBox,
+    Walkable,
+    parse_line,
+    parse_shot,
+)
 
 # Exactly what Unity's TelemetryJson.cs writes (keep in sync with its EditMode test).
 UNITY_FRAME = (
@@ -130,3 +137,13 @@ def test_parses_unity_game_event_and_dynamic_box(tmp_path) -> None:
         "subject": "LockedDoor_B",
         "value": 1.0,
     }
+
+
+# Same string as Walkable_MatchesPythonSchemaFixture in TelemetryJsonTests.cs.
+UNITY_WALKABLE = '{"type":"walkable","points":[[1,1,-3],[3,1.5,-3]]}'
+
+
+def test_parses_unity_walkable() -> None:
+    rec = parse_line(UNITY_WALKABLE)
+    assert isinstance(rec, Walkable)
+    assert rec.points == [(1.0, 1.0, -3.0), (3.0, 1.5, -3.0)]

@@ -332,13 +332,13 @@ done. Of its six strong ones, PlaytestAI had reported four:
 - a barrier around the final shrine that stops nobody;
 - a drawbridge over solid ground;
 - a quest item counter that jumps, so a repair asking for three items works after collecting one;
-- objects that can be used from any distance, even from the other planet. The other session had
+- objects that can be used from far away, one of them even from the other planet. The other session had
   written this one down as a sure miss.
 
 It missed a hazard that does nothing (the agent wrote no rule for it; `find_bugs` now lists events that
 never came), and did not report one puzzle reward that can be taken without the puzzle. It also found
 two things that were not on the list: a physics puzzle that solves itself when the level loads, and
-tree crowns the player can jump into and never leave.
+tree crowns where bots got wedged: about 15 s without getting out, then they gave up.
 
 Three caveats. The four matches depended on rules, and the integration notes that suggested most of
 them were written by the same session as the list. The traps in the trees were seen by bots in
@@ -357,11 +357,13 @@ seeds had 5 `stuck` findings, 2 of them those trees.
 - **Only bots with goals plan routes.** Wandering bots walk straight at things and bump into them on
   purpose.
 - **`stuck` prefers silence to noise.** One bot must be caught for 12 s. That removed most false
-  findings, but a trap the size of a small room is found less often: on Ember Keeper 6.7 of 7 bugs
-  per run instead of 7.0.
-- **Coverage counts the whole play area,** also in a run aimed at one part of it.
+  findings, but a trap the size of a small room is found less often: Ember Keeper's vault in 7 of
+  the last 10 runs. All of its bugs: 6.5 of 7 per run there (seeds 161–165 and 171–175: 6.8 and
+  6.2), 6.7 in Phase 14, 7.0 before the change.
+- **`coverage` counts the whole play area;** `floor_coverage` only the floor bots could reach (not
+  written for the test arena, which has its own spawn points).
+- **Hints need reading.** `empty_references` also lists fields that are empty on purpose.
 - **Bots do not fly, swim or drive**, and gravity must point down.
-- **A dash looks like a physics glitch** to the anomaly detector (2 false findings in 5 mechanics lab runs).
 - **The visual model knows two art styles.** A new one needs its own training runs
   (`visual-train`, see Quick start), and even then flat untextured surfaces cause false findings.
 - **One seed is one sample.** In fast mode the same seed gives the same run on the same machine,
@@ -472,6 +474,7 @@ The model is still below its teacher.
 - [x] **Phase 12: knowledge base.** Goals and rules per scene, written by the agent from the game's scripts; mechanics bugs found in 10 of 10 runs instead of 6–7
 - [x] **Phase 13: ways round and aimed runs.** Routes from visible geometry, bypass rule, named places, the agent picks goals and part of the level, bots play the game's own character, script errors; planted bypass found in 8 of 10 one-minute runs, plus one real bypass nobody knew about
 - [x] **Phase 14: a stranger's game.** 4 of 6 bugs suspected from its code found before the list was opened, plus 2 not on it; unconnected parts of a level, warnings to the agent, events that never came, far fewer false `stuck` findings (162 → 25 in 55 stored runs); fresh seeds 151–155, recall / precision: arena 100% / 97%, mechanics 100% / 100%, courtyard 95% / 96%
+- [x] **Phase 15: less noise on unknown games.** Physics findings are measured against what is usual in that very game (158 stored runs: false ones 54 → 0, all 73 real ones kept); pauses and scene changes no longer end a run; empty script fields, floor nobody visited; fresh seeds 171–175, recall / precision: arena 100% / 100%, mechanics 100% / 100%, courtyard 95% / 96%
 - [ ] **Next.** More games by other people; regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

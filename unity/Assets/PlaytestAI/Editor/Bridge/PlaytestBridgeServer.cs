@@ -40,6 +40,7 @@ namespace PlaytestAI.Editor.Bridge
         static volatile string _statusJson = "{}";
         static volatile bool _ready;
         static volatile bool _playing;
+        static volatile bool _broken; // the project's scripts do not compile
         static string _pendingFile; // cached on the main thread: Application.dataPath is main-thread only
         static string _dataDir;
         static bool _hasArena;
@@ -116,6 +117,7 @@ namespace PlaytestAI.Editor.Bridge
                        EditorApplication.isPlayingOrWillChangePlaymode;
             if (busy) _loadedAt = EditorApplication.timeSinceStartup;
             _playing = EditorApplication.isPlayingOrWillChangePlaymode;
+            _broken = !busy && EditorUtility.scriptCompilationFailed;
             // Not ready before the scene list is read: every request would be an unknown scene.
             _ready = _listener != null && !busy && _scenesAt > 0.0 && EditorApplication.timeSinceStartup - _loadedAt > SettleSeconds;
 
@@ -170,6 +172,11 @@ namespace PlaytestAI.Editor.Bridge
                 if (req == null || string.IsNullOrEmpty(req.run_id))
                 {
                     Reply(ctx, 400, "{\"error\":\"run_id is required\"}");
+                    return;
+                }
+                if (_broken) // Unity refuses Play Mode then, and the client would wait for nothing
+                {
+                    Reply(ctx, 400, "{\"error\":\"the project's scripts do not compile: fix the errors in Unity's console first\"}");
                     return;
                 }
                 req.training = false; // training runs in the standalone player, never via the bridge

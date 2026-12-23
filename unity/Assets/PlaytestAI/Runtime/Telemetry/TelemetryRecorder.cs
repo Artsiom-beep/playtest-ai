@@ -47,7 +47,7 @@ namespace PlaytestAI.Telemetry
         public void Unregister(ITelemetrySource source) => _sources.Remove(source);
 
         public void Begin(string runId, int botCount, PlaytestAI.Session.PlayArea.Info area,
-            bool botsCollide = true)
+            bool botsCollide = true, IReadOnlyList<Vector3> walkable = null)
         {
             if (IsRecording) End();
             RunId = runId;
@@ -71,6 +71,7 @@ namespace PlaytestAI.Telemetry
                 if (!r.enabled || r.GetComponentInParent<ITelemetrySource>() != null) continue;
                 _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max, IsMoving(r), IsTilted(r)));
             }
+            if (walkable != null && walkable.Count > 0) _writer.WriteLine(TelemetryJson.Walkable(walkable));
             Debug.Log($"[PlaytestAI] Recording run '{runId}' to {dir}");
         }
 
@@ -108,16 +109,29 @@ namespace PlaytestAI.Telemetry
             _writer.Flush();
             _writer.Dispose();
             _writer = null;
-            // Marker that the run is complete: the Python side waits for this file.
-            // Written to a temp file and renamed: Python polls for the marker and once read it
-            // half-written (empty), which crashed a benchmark.
-            var marker = Path.Combine(PlaytestPaths.RunsDir, RunId, "run_complete.json");
+            WriteMarker(RunId, "\"frames\":" + _frames + ",\"duration_s\":" + TelemetryJson.Num(RunTime));
+            Debug.Log($"[PlaytestAI] Run '{RunId}' finished: {_frames} frames.");
+        }
+
+        /// <summary>The run broke: say why at once instead of letting the client wait for its timeout.</summary>
+        public void Fail(string runId, string error)
+        {
+            _writer?.Dispose();
+            _writer = null;
+            Directory.CreateDirectory(Path.Combine(PlaytestPaths.RunsDir, runId));
+            WriteMarker(runId, "\"error\":" + TelemetryJson.Str(error));
+        }
+
+        /// <summary>Marker that the run is over: the Python side waits for this file. Written to a
+        /// temp file and renamed: Python polls for it and once read it half-written (empty), which
+        /// crashed a benchmark.</summary>
+        static void WriteMarker(string runId, string fields)
+        {
+            var marker = Path.Combine(PlaytestPaths.RunsDir, runId, "run_complete.json");
             var tmp = marker + ".tmp";
-            File.WriteAllText(tmp, "{\"run_id\":\"" + RunId + "\",\"frames\":" + _frames +
-                                   ",\"duration_s\":" + TelemetryJson.Num(RunTime) + "}");
+            File.WriteAllText(tmp, "{\"run_id\":" + TelemetryJson.Str(runId) + "," + fields + "}");
             if (File.Exists(marker)) File.Delete(marker);
             File.Move(tmp, marker);
-            Debug.Log($"[PlaytestAI] Run '{RunId}' finished: {_frames} frames.");
         }
 
         int _frames;

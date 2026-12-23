@@ -169,3 +169,72 @@ def test_falling_where_no_floor_is_drawn_is_not_a_floor_hole() -> None:
     # The same fall through a drawn floor tile is a hole; without boxes nothing is filtered.
     assert len(find_fall_through(frames, -10.0, area, visible_boxes=[yard, hole_tile])) == 1
     assert len(find_fall_through(frames, -10.0, area)) == 1
+
+
+def _hopping_bots(kick: float, dt: float = 0.1):
+    """Three bots that walk and sometimes jump; twice each a pad at x = 30 changes their vertical
+    speed by `kick` m/s."""
+    import polars as pl
+
+    bots = []
+    for b in range(3):
+        path, vy = [], []
+        v, y = 0.0, 1.0
+        for k in range(1200):
+            if k in (400 + 7 * b, 800 + 7 * b):
+                v = kick
+            elif y <= 1.0 and k % 60 == 10 * b:
+                v = 6.0
+            y = max(1.0, y + v * dt)
+            v = v - 9.8 * dt if y > 1.0 else 0.0
+            on_pad = any(0 <= k - s - 7 * b < 40 for s in (400, 800))
+            path.append((30.0 if on_pad else 0.02 * k, y, 0.0, y <= 1.0))
+            vy.append(v)
+        # The jump of x to the pad itself must not count: report it as a teleport.
+        bots.append(_frames(path, f"b{b}").with_columns(pl.Series("vy", vy)))
+    events = pl.DataFrame(
+        [
+            {"t": dt * (s + 7 * b + e), "bot_id": f"b{b}", "name": "teleport"}
+            for b in range(3)
+            for s in (400, 800)
+            for e in (-6, 40)
+        ]
+    )
+    return pl.concat(bots), events
+
+
+def test_a_stronger_jump_is_not_a_physics_anomaly_but_a_kick_is() -> None:
+    """A stranger's game has its own jumps and mushrooms that throw a player 1.5 times higher:
+    47 false findings in its runs. An anomaly score only says "rare"; a bug also has to push far
+    harder than anything usual in that very game (>= 3.5 x the 99th percentile)."""
+    from playtest_ai.analysis import find_physics_anomalies
+
+    frames, events = _hopping_bots(kick=9.0)
+    assert find_physics_anomalies(frames, events, kill_y=-10.0, min_score=0.0) == []
+    frames, events = _hopping_bots(kick=60.0)
+    found = find_physics_anomalies(frames, events, kill_y=-10.0, min_score=0.0)
+    assert any(abs(f.position[0] - 30.0) < 3.0 for f in found)
+
+
+def test_landing_hard_is_not_where_the_physics_bug_is() -> None:
+    import polars as pl
+
+    from playtest_ai.analysis import find_physics_anomalies
+
+    bots = []
+    for b in range(3):
+        path, vy = [], []
+        for k in range(1200):
+            fall = k - 600 - 5 * b  # from 40 m up, as after a throw; lands at x = 30
+            y = max(1.0, 41.0 - 4.9 * (0.1 * fall) ** 2) if 0 <= fall < 40 else 1.0
+            path.append((30.0 if 0 <= fall < 60 else 0.02 * k, y, 0.0, y <= 1.0))
+            vy.append(-0.98 * fall if y > 1.0 else 0.0)
+        bots.append(_frames(path, f"b{b}").with_columns(pl.Series("vy", vy)))
+    events = pl.DataFrame(
+        [
+            {"t": 0.1 * (600 + 5 * b + e), "bot_id": f"b{b}", "name": "teleport"}
+            for b in range(3)
+            for e in (-1, 60)
+        ]
+    )
+    assert find_physics_anomalies(pl.concat(bots), events, kill_y=-10.0, min_score=0.0) == []

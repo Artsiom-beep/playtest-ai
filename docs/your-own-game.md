@@ -165,6 +165,24 @@ promise, hazards too, and list those scripts in `sources`.
 It is worth logging how far away the player was when using something, with a `value_range` rule. In
 one game this showed that objects could be used from any distance, even from another planet.
 
+### Where nobody was
+
+`coverage.floor_coverage` is the share of the floor bots could reach and did. `not_visited` lists the
+largest pieces they did not, each with an object close by: pass its name as `around` in the next run.
+
+### Fields that point at nothing
+
+`empty_references` lists fields of your scripts that are still empty when the run ends, for example
+`Barrier.wall on 'Shrine' (1 of 1)`: a barrier without its collider stops nobody, and no error says
+so. These are hints: many fields are optional. Those filled on some objects and empty on others come
+first; sounds, particles and materials are left out.
+
+### Menus, game over, broken starts
+
+If the game pauses itself (`Time.timeScale = 0`) for more than a second, or loads another scene
+because somebody died or won, the run goes on in the same scene and `warnings` says what happened.
+A run that cannot start ends at once with state `failed` and the error.
+
 ### Errors of the game itself
 
 `find_bugs` returns `game_errors`: exceptions and errors your scripts logged while the bots played,

@@ -103,6 +103,18 @@ namespace PlaytestAI.Tests
         }
 
         [Test]
+        public void SpawnFinder_TheTopOfAWallIsNotAPartOfTheLevel()
+        {
+            Ground(6, 6, new Vector2(-30f, -30f));
+            Box("LongWall", new Vector3(0f, 3f, 31.5f), new Vector3(130f, 6f, 3f));
+            Box("Causeway", new Vector3(63.5f, 3f, 0f), new Vector3(3f, 6f, 60f));
+            Physics.SyncTransforms();
+            var others = new List<List<Vector3>>();
+            SpawnFinder.Walkable(PlayArea.Resolve(), false, others: others);
+            Assert.IsEmpty(others);
+        }
+
+        [Test]
         public void Jitter_NeverEndsInsideSomething()
         {
             Ground(1, 1, new Vector2(-5f, -5f));

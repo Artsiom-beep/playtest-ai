@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from playtest_ai import knowledge
 from playtest_ai.analysis import find_all
-from playtest_ai.analysis.coverage import coverage
+from playtest_ai.analysis.coverage import coverage, not_visited
 from playtest_ai.analysis.findings import Finding
 from playtest_ai.analysis.heatmap import render_heatmap
 from playtest_ai.analysis.mechanics import check_rules as check_mechanics
@@ -89,11 +89,12 @@ def _game_errors(run: RunData) -> list[dict[str, Any]]:
     )
 
 
-def _warnings(run: RunData) -> list[str]:
-    """What the run could not do as asked, or left out: only Unity knows, the agent has to."""
+def _world_notes(run: RunData, event: str) -> list[str]:
+    """What only Unity knows and the agent has to: `setup_problem` = what the run could not do as
+    asked, or left out; `empty_reference` = a field of a game script with nothing in it."""
     if run.events.is_empty() or "subject" not in run.events.columns:
         return []
-    return run.events.filter(pl.col("name") == "setup_problem")["subject"].drop_nulls().to_list()
+    return run.events.filter(pl.col("name") == event)["subject"].drop_nulls().to_list()
 
 
 def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
@@ -103,13 +104,24 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
         "scene": run.meta.scene,
         "findings": [f.model_dump() for f in findings],
         # How much of the map the bots saw: bugs can only be found where bots go.
-        "coverage": coverage(run.frames, play_area=run.meta.play_area, kill_y=run.meta.kill_y),
+        "coverage": coverage(
+            run.frames,
+            play_area=run.meta.play_area,
+            kill_y=run.meta.kill_y,
+            walkable=run.walkable,
+        ),
         "visual": {"status": visual},
         # Errors and exceptions of the game's own scripts while the bots played.
         "game_errors": _game_errors(run),
     }
-    if warnings := _warnings(run):
+    if warnings := _world_notes(run, "setup_problem"):
         result["warnings"] = warnings
+    # Reachable floor where no bot was: aim the next run there.
+    if gaps := not_visited(run.frames, run.walkable, run.visible_boxes):
+        result["not_visited"] = gaps
+    # Hints, not findings: some are optional, some are why a door does not close.
+    if empty := _world_notes(run, "empty_reference"):
+        result["empty_references"] = empty
     if known := knowledge.load(run.meta.scene) if run.meta.scene else None:
         checks = rule_checks(run.frames, run.events, parse_rules(known.rules))
         # A rule no bot tested is unproven, not passed.
@@ -340,7 +352,8 @@ def run_playtest(
 
 
 def run_status(run_id: str) -> dict[str, Any]:
-    """'complete' once Unity wrote run_complete.json, 'recording' while telemetry grows."""
+    """'complete' once Unity wrote run_complete.json ('failed' if it says why the run broke),
+    'recording' while telemetry grows."""
     folder = run_path(_check_run_id(run_id))
     marker = folder / COMPLETE_MARKER
     if marker.is_file():
@@ -349,6 +362,8 @@ def run_status(run_id: str) -> dict[str, Any]:
         except json.JSONDecodeError:
             # Unity is still writing the marker (seen as an empty file): not complete yet.
             return {"run_id": run_id, "state": "recording"}
+        if info.get("error"):  # the run could not start or play on
+            return {"run_id": run_id, "state": "failed", **info}
         return {"run_id": run_id, "state": "complete", **info}
     if (folder / TELEMETRY_FILE).is_file():
         return {"run_id": run_id, "state": "recording"}
@@ -365,7 +380,7 @@ def wait_for_run(run_id: str, timeout_s: float = 600.0, poll_s: float = 0.1) -> 
     deadline = time.monotonic() + timeout_s
     while True:
         status = run_status(run_id)
-        if status["state"] == "complete" or time.monotonic() >= deadline:
+        if status["state"] in ("complete", "failed") or time.monotonic() >= deadline:
             return status
         time.sleep(poll_s)
 

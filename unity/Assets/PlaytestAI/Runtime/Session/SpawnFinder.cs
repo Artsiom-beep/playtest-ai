@@ -76,6 +76,22 @@ namespace PlaytestAI.Session
 
         /// <summary>So many points (4 m2 each) are a part of the level, not a roof or a rock.</summary>
         const int MinPart = 50;
+        /// <summary>...of which so many with floor on all four sides. The top of a long outer wall has
+        /// many points in a row, and was reported as a part of the level that nobody tested.</summary>
+        const int MinInside = 20;
+
+        static int Inside(List<Vector2Int> cells)
+        {
+            var all = new HashSet<Vector2Int>(cells);
+            var count = 0;
+            foreach (var c in cells)
+            {
+                var inside = true;
+                foreach (var d in Neighbours) inside &= all.Contains(c + d);
+                if (inside) count++;
+            }
+            return count;
+        }
 
         static List<Vector3> BestRegion(Vector3?[,] grid, int nx, int nz, bool wallsSeparate,
             Func<Vector3, bool> near, List<List<Vector3>> others)
@@ -83,12 +99,14 @@ namespace PlaytestAI.Session
             var bestScore = 0;
             var seen = new bool[nx, nz];
             var best = new List<Vector3>();
+            var bestInside = 0;
             var queue = new Queue<Vector2Int>();
             for (var sx = 0; sx < nx; sx++)
             for (var sz = 0; sz < nz; sz++)
             {
                 if (seen[sx, sz] || !grid[sx, sz].HasValue) continue;
                 var region = new List<Vector3>();
+                var cells = new List<Vector2Int>();
                 seen[sx, sz] = true;
                 queue.Enqueue(new Vector2Int(sx, sz));
                 while (queue.Count > 0)
@@ -96,6 +114,7 @@ namespace PlaytestAI.Session
                     var c = queue.Dequeue();
                     var p = grid[c.x, c.y].Value;
                     region.Add(p);
+                    cells.Add(c);
                     foreach (var d in Neighbours)
                     {
                         var n = c + d;
@@ -110,13 +129,17 @@ namespace PlaytestAI.Session
                 var score = 0;
                 foreach (var p in region) if (near == null || near(p)) score++;
                 var loser = region;
+                var inside = others != null && region.Count >= MinPart ? Inside(cells) : 0;
+                var loserInside = inside;
                 if (score > bestScore)
                 {
                     bestScore = score;
                     loser = best;
+                    loserInside = bestInside;
                     best = region;
+                    bestInside = inside;
                 }
-                if (loser.Count >= MinPart) others?.Add(loser);
+                if (loser.Count >= MinPart && loserInside >= MinInside) others?.Add(loser);
             }
             best.Sort((a, b) => a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x));
             return best;

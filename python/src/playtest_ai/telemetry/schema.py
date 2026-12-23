@@ -87,6 +87,14 @@ class VisibleBox(BaseModel):
     tilted: bool = False
 
 
+class Walkable(BaseModel):
+    """Where bots could stand in this run: grid points 2 m apart on the connected floor (only near
+    the objects a run was aimed at, if it was). Lets coverage ignore empty air and rock."""
+
+    type: Literal["walkable"] = "walkable"
+    points: list[Vec3]
+
+
 class Frame(BaseModel):
     type: Literal["frame"] = "frame"
     t: float = Field(ge=0)
@@ -107,7 +115,9 @@ class Event(BaseModel):
     data: dict[str, float | int | str | bool] = Field(default_factory=dict)
 
 
-Record = Annotated[Meta | PlantedBug | VisibleBox | Frame | Event, Field(discriminator="type")]
+Record = Annotated[
+    Meta | PlantedBug | VisibleBox | Walkable | Frame | Event, Field(discriminator="type")
+]
 RecordAdapter: TypeAdapter[Record] = TypeAdapter(Record)
 
 

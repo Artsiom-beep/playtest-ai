@@ -56,6 +56,10 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     `warnings`: what the run could not do as asked, or a part of the level no bot started in.
     `untested_rules`, `events_not_seen` (needs saved knowledge): mechanics nobody reached, or
     that do not work. Check them before saying that something is fine.
+    `coverage.floor_coverage`: share of the reachable floor visited; `not_visited`: its largest
+    pieces without bots, each with an object close by to pass as `around` in the next run.
+    `empty_references`: fields of the game's scripts that point at nothing. Hints, not bugs: read
+    the script to see whether the field is needed (a barrier without its collider stops nobody).
 
     If the level has planted (known) bugs, also returns recall/precision against them.
     """
@@ -229,7 +233,8 @@ def npc_quality(run_id: str) -> dict[str, Any]:
 
 @tool
 def wait_for_run(run_id: str, timeout_s: float = 300.0) -> dict[str, Any]:
-    """Wait until a playtest run is complete (state 'complete') or timeout_s passes."""
+    """Wait until a playtest run is complete (state 'complete'), broke ('failed', with `error`) or
+    timeout_s passes."""
     return tools.wait_for_run(run_id, min(timeout_s, 1800.0))
 
 

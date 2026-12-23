@@ -41,6 +41,18 @@ namespace PlaytestAI.Telemetry
                    (tilted ? ",\"tilted\":true" : "") + "}";
         }
 
+        /// <summary>Where bots could stand (capsule centres on a 2 m grid): one record per run.</summary>
+        public static string Walkable(IReadOnlyList<Vector3> points)
+        {
+            var sb = new StringBuilder("{\"type\":\"walkable\",\"points\":[", points.Count * 16 + 40);
+            for (var i = 0; i < points.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(Vec(points[i]));
+            }
+            return sb.Append("]}").ToString();
+        }
+
         public static string Frame(float t, string botId, Vector3 pos, Vector3 vel, bool grounded,
             Vector3 input, float fps)
         {
@@ -111,7 +123,7 @@ namespace PlaytestAI.Telemetry
 
         static string Vec(Vector3 v) => "[" + Num(v.x) + "," + Num(v.y) + "," + Num(v.z) + "]";
 
-        static string Str(string s)
+        internal static string Str(string s)
         {
             var sb = new StringBuilder(s.Length + 2);
             sb.Append('"');

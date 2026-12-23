@@ -119,22 +119,50 @@ namespace PlaytestAI.Session
         List<Vector3> _walkTargets;
         readonly RouteFinder _routes = new RouteFinder();
         PlayerBody _playerTemplate;
+        GameGuard _guard;
         int _wanderers;
         readonly Dictionary<Transform, int> _goalVisits = new Dictionary<Transform, int>();
 
         void Awake() => Current = this;
 
+        /// <summary>An exception inside a coroutine only stops it: nobody would end the run.</summary>
         IEnumerator Start()
         {
             Request = LoadRequest();
+            var run = Play();
+            while (true)
+            {
+                try
+                {
+                    if (!run.MoveNext()) yield break;
+                }
+                catch (Exception e)
+                {
+                    Debug.LogException(e);
+                    if (!Request.training) Fail($"{e.GetType().Name}: {e.Message}");
+                    yield break;
+                }
+                yield return run.Current;
+            }
+        }
+
+        void Fail(string error)
+        {
+            GetComponent<TelemetryRecorder>().Fail(Request.run_id, error);
+            ResetSpeed();
+            IsFinished = true;
+            if (stopWhenDone && !SuppressStop) Stop();
+        }
+
+        IEnumerator Play()
+        {
             var recorder = GetComponent<TelemetryRecorder>();
             var isNpc = Request.bot_type == "npc" || Request.bot_type == "npc_teacher";
             var mixed = Request.bot_type == "mixed";
             var prefab = Request.bot_type == "explorer" ? explorerBotPrefab : randomBotPrefab;
             if (prefab == null || ((isNpc || mixed) && (isNpc ? npcPrefab : explorerBotPrefab) == null))
             {
-                Debug.LogError($"[PlaytestAI] No prefab for bot_type '{Request.bot_type}'.");
-                yield break;
+                throw new InvalidOperationException($"no prefab for bot_type '{Request.bot_type}'");
             }
 
             UnityEngine.Random.InitState(Request.seed);
@@ -163,7 +191,8 @@ namespace PlaytestAI.Session
             {
                 yield return SetSpeed(Request.time_scale);
                 recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, Area,
-                    botsCollide: isNpc);
+                    botsCollide: isNpc, walkable: _walkTargets);
+                _guard = gameObject.AddComponent<GameGuard>();
                 foreach (var p in _problems)
                     recorder.LogEvent(PlaytestEvents.World, "setup_problem", p, null);
                 if (Request.screenshots)
@@ -199,6 +228,9 @@ namespace PlaytestAI.Session
 
             yield return new WaitForSeconds(Request.duration_s);
             if (shots != null) shots.End();
+            foreach (var empty in SceneCheck.EmptyReferences(recorder.Sources))
+                recorder.LogEvent(PlaytestEvents.World, "empty_reference", empty, null);
+            Destroy(_guard); // the game may load scenes again
             recorder.End(); // last: writes run_complete.json, which Python waits for
             ResetSpeed();
             IsFinished = true;
@@ -324,7 +356,7 @@ namespace PlaytestAI.Session
             LevelGeometry.Shuffle(found, new System.Random(Request.seed));
             _spawns.AddRange(found);
             if (_spawns.Count == 0)
-                Debug.LogError("[PlaytestAI] No walkable floor found for spawns: check the scene's colliders.");
+                Problem("no walkable floor found: bots start at the origin. Is the level built at runtime, or has it no colliders?");
             Debug.Log($"[PlaytestAI] {found.Count} walkable spawn spots found in the scene.");
         }
 
