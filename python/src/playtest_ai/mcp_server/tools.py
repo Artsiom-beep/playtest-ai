@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import polars as pl
 from pydantic import ValidationError
 
 from playtest_ai import knowledge
@@ -75,6 +76,19 @@ def _analyse(
     return run, findings, bugs, status
 
 
+def _game_errors(run: RunData) -> list[dict[str, Any]]:
+    if run.events.is_empty() or "subject" not in run.events.columns:
+        return []
+    errors = run.events.filter(pl.col("name") == "game_error")
+    return (
+        errors.group_by("subject")
+        .agg(pl.len().alias("count"), pl.col("t").min().round(2).alias("first_t"))
+        .sort("first_t")
+        .rename({"subject": "message"})
+        .to_dicts()
+    )
+
+
 def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     run, findings, bugs, visual = _analyse(run_path(_check_run_id(run_id)), include_anomalies)
     result: dict[str, Any] = {
@@ -84,6 +98,8 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
         # How much of the map the bots saw: bugs can only be found where bots go.
         "coverage": coverage(run.frames, play_area=run.meta.play_area, kill_y=run.meta.kill_y),
         "visual": {"status": visual},
+        # Errors and exceptions of the game's own scripts while the bots played.
+        "game_errors": _game_errors(run),
     }
     if known := knowledge.load(run.meta.scene) if run.meta.scene else None:
         checks = rule_checks(run.frames, run.events, parse_rules(known.rules))
@@ -121,9 +137,11 @@ def save_knowledge(
     rules: list[dict[str, Any]],
     sources: list[str],
     notes: str = "",
+    places: list[dict[str, Any]] | None = None,
+    avoid: list[str] | None = None,
 ) -> dict[str, Any]:
     """Create or replace a scene's knowledge (see knowledge.py)."""
-    known = knowledge.save(scene, goals, rules, sources, notes)
+    known = knowledge.save(scene, goals, rules, sources, notes, places, avoid)
     return {
         "scene": known.scene,
         "goals": [g.name for g in known.goals],
@@ -212,6 +230,11 @@ def run_playtest(
     scene: str = "",
     inject_bugs: int = 0,
     use_knowledge: bool = True,
+    goals: list[str | dict[str, Any]] | None = None,
+    around: str = "",
+    around_m: float = 15.0,
+    goal_share: float = 0.5,
+    game_player: bool = True,
 ) -> dict[str, Any]:
     """Ask the open Unity Editor to start a playtest. Telemetry appears in runs/<run_id>/.
 
@@ -224,6 +247,10 @@ def run_playtest(
         hole, jump pad with a force typo, lag zone) at random walkable spots: mutation testing,
         which measures the detectors on a scene that has no bugs planted by hand.
     use_knowledge: half of the walkers follow the goals saved for the scene (save_knowledge).
+    goals: only these: names of saved goals and new ones written out in full.
+    around, around_m: test only the part of the level near objects of this kind.
+    goal_share: share of the walkers that follow goals; the rest wanders.
+    game_player: play the game's own player if it has a PlayerBody adapter.
     """
     if visual_bugs not in VISUAL_BUG_MODES:
         raise ValueError(f"visual_bugs must be one of {VISUAL_BUG_MODES}")
@@ -246,6 +273,26 @@ def run_playtest(
     # Not for NPC runs: their leaders' paths are part of what npc_quality compares.
     use_knowledge = use_knowledge and bot_type in ("random", "mixed")
     known = knowledge.load(scene) if use_knowledge else None
+    if goals is not None and bot_type not in ("random", "mixed"):
+        raise ValueError("goals need bot_type 'random' or 'mixed'")
+    if not 0 <= goal_share <= 1:
+        raise ValueError("goal_share must be between 0 and 1")
+    if not 3 <= around_m <= 200:
+        raise ValueError("around_m must be between 3 and 200")
+    chosen = knowledge.pick_goals(known, goals)
+    task: dict[str, Any] = {"goal_share": goal_share, "game_player": game_player}
+    if around:
+        try:
+            task |= {"around": knowledge.check_object(around), "around_m": around_m}
+        except ValidationError as exc:
+            raise ValueError(
+                "around must be a script class or object name, like 'Brazier'"
+            ) from exc
+    if known:
+        task |= {
+            "places": [p.model_dump(exclude_none=True) for p in known.places],
+            "avoid": known.avoid,
+        }
     run_id = _check_run_id(run_id or datetime.now(timezone.utc).strftime("run_%Y%m%d_%H%M%S"))
     # A rerun with the same id (benchmarks) must not look complete before Unity has written it.
     (run_path(run_id) / COMPLETE_MARKER).unlink(missing_ok=True)
@@ -261,7 +308,8 @@ def run_playtest(
         visual_bugs,
         scene,
         inject_bugs,
-        knowledge.goals_for_run(known) if known else [],
+        chosen,
+        task,
     )
     if known:
         stale = knowledge.stale_files(known)
@@ -272,6 +320,7 @@ def run_playtest(
         "run_id": run_id,
         "unity": reply,
         "knowledge": used,
+        "goals": [g["name"] for g in chosen],
         # Fast runs take what the machine needs, usually a few seconds.
         "expected_wall_time_s": round(duration_s / time_scale, 1) if time_scale else None,
     }

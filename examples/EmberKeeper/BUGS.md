@@ -35,3 +35,14 @@ model has never seen this art style (`render_hole`, `stretched_texture`).
 Predicted as missed but found after PlaytestAI was improved: 1, 4. Found although predicted as
 missed: 8. Not planned, seen in a screenshot: under the outer walls at both ends of the river
 there is a gap where the sky shows.
+
+## Found later, planned by nobody: a way into the shut vault
+
+With the goal `vault_without_ember` and the rule `needs` ("the vault is shut without its brazier")
+a bot got into the vault while Brazier_NE was not burning (seed 142, 14 s). It jumps at the bowl of
+that brazier and, while still rising, is close enough over the bowl to count as standing on it. The
+second jump in the air carries it onto the 3.5 m wall, and in. The cause is the ground check in
+`PlayerInput` (a ray 0.1 m longer than the legs). For a person the second press has to hit a window
+of a few hundredths of a second, so it is hard but possible.
+
+It is rare: 1 of 10 one-minute runs aimed at the vault. The bug is left in the game on purpose.

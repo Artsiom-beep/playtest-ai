@@ -37,8 +37,8 @@ namespace PlaytestAI.Bots
     /// </summary>
     public class GoalPlan
     {
-        /// <summary>No path finding: a step that takes longer is given up and another goal picked.</summary>
-        public const float StepTimeout = 25f;
+        /// <summary>A step that takes longer is given up and another goal picked.</summary>
+        public const float StepTimeout = 35f;
         /// <summary>At the object, but <see cref="GoalStep.until_event"/> does not come.</summary>
         public const float EventTimeout = 2f;
         public const int MaxRestarts = 2;

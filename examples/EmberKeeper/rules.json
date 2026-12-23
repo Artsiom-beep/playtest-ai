@@ -41,5 +41,13 @@
    "keeper_burned"
   ],
   "max": 100
+ },
+ {
+  "type": "needs",
+  "name": "the vault is shut without its brazier",
+  "event": "entered:vault",
+  "needs": "brazier_lit",
+  "undone_by": "brazier_out",
+  "subject": "Brazier_NE"
  }
 ]

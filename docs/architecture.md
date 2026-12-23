@@ -63,6 +63,19 @@ scenes (`AssetDatabase`, never a file path). A scene that knows nothing about Pl
 `CourtyardBuilder` builds a second level in that role: an L-shaped courtyard with a terrace,
 steps, a colonnade and other textures and light, with no session, spawn points or bugs.
 
+## Routes, tasks and the game's own player
+
+| Piece | Where | What it does |
+|---|---|---|
+| `RouteFinder` | `Runtime/Bots` | a navigation mesh built when the run starts, from what is **drawn**, not from colliders: bots walk into invisible walls and over floors without a collider, as a player would. Moving parts are left out, kinds in `avoid` (lava) cost extra |
+| Side routes | `RandomWalkerBot` | about a third of the ways go through a random place near the middle; where the way to a goal ends (a shut gate), the bot tries other places close to it |
+| `PlaceWatch` | `Runtime/Session` | logs `entered:<place>` for the places an agent named; the rule `needs` then finds bypasses |
+| `ErrorWatch` | `Runtime/Session` | exceptions and errors of the game's scripts, as `game_error` events |
+| `BotBody` | `Runtime/Movement` | what a bot steers: `BotMotor` (our capsule) or `PlayerBody` (an adapter to the game's own player, copied once per bot) |
+
+Bots pass through each other. Each one stands for a single player; when they could push, a crowd
+lifted bots over a wall no player can climb, and pressed them into corners (false `stuck`).
+
 ## Mechanics
 
 Movement telemetry says where bots were, not what the game did. For levels with mechanics, three

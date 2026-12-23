@@ -42,6 +42,8 @@ class Meta(BaseModel):
     # Playable area (min x, min z, max x, max z): the scene's PlayArea, or its geometry bounds.
     # None in runs written before it existed (all on the 40 x 40 m test arena).
     play_area: tuple[float, float, float, float] | None = None
+    # False = bots pass through each other (written only then; older runs and NPC runs collide).
+    bots_collide: bool = True
 
 
 VisualBugKind = Literal["missing_material", "render_hole", "stretched_texture"]

@@ -27,8 +27,8 @@ namespace PlaytestAI.Telemetry
         public int maxBots = 8;
         public float maxRayDistance = 60f;
 
-        readonly List<BotMotor> _bots = new List<BotMotor>();
-        readonly Dictionary<BotMotor, float> _yaw = new Dictionary<BotMotor, float>();
+        readonly List<BotBody> _bots = new List<BotBody>();
+        readonly Dictionary<BotBody, float> _yaw = new Dictionary<BotBody, float>();
         Camera _cam;
         RenderTexture _rt;
         Texture2D _tex;
@@ -62,7 +62,7 @@ namespace PlaytestAI.Telemetry
             }
         }
 
-        public void Register(BotMotor bot)
+        public void Register(BotBody bot)
         {
             if (_bots.Count < maxBots && !_bots.Contains(bot)) _bots.Add(bot);
         }
@@ -89,7 +89,7 @@ namespace PlaytestAI.Telemetry
                 if (bot != null) Capture(bot, t, bugs);
         }
 
-        void Capture(BotMotor bot, float t, VisualBug[] bugs)
+        void Capture(BotBody bot, float t, VisualBug[] bugs)
         {
             var v = bot.Velocity;
             if (!_yaw.TryGetValue(bot, out var yaw)) yaw = 0f;

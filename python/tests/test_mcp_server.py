@@ -55,6 +55,11 @@ def test_run_playtest_passes_every_argument_on(monkeypatch: pytest.MonkeyPatch) 
         "scene": "MechanicsLab",
         "inject_bugs": 2,
         "use_knowledge": False,
+        "goals": ["heal"],
+        "around": "Gate",
+        "around_m": 9.0,
+        "goal_share": 0.8,
+        "game_player": False,
     }
     (tool,) = [t for t in asyncio.run(mcp.list_tools()) if t.name == "run_playtest"]
     assert set(tool.input_schema["properties"]) == set(given)

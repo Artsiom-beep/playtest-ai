@@ -16,8 +16,12 @@ It is a normal Unity 6.3 project. The only link to PlaytestAI is one line in
 - **Level:** built by `EmberLevelBuilder` (menu Ember Keeper > Build Level). Change the builder, not
   the scene.
 
-Two changes were made to the game after its first playtest, to tell PlaytestAI what it does on
-purpose: `PlaytestEvents.Teleported` in `Keeper.MoveTo`, and `IDynamicPart` on `Gate`.
+- **Bots play the real keeper:** [KeeperBody.cs](Assets/Game/Scripts/KeeperBody.cs) passes a bot's
+  steps to the game's own controller. That is all the code it takes.
+
+Three changes were made to the game after its first playtest. Two tell PlaytestAI what the game does
+on purpose: `PlaytestEvents.Teleported` in `Keeper.MoveTo`, and `IDynamicPart` on `Gate`. The third
+is `KeeperBody`, with a `remote` switch in `PlayerInput`.
 
 ## Playtest it
 

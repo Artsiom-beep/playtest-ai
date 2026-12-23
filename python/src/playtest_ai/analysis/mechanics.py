@@ -14,6 +14,9 @@ mechanic it has never seen (MCP tool `check_rules`). Three generic kinds cover m
 - `counter_change`: `counter_events` carry the counter's value after the event (keys, ammo,
   health); on event `on` the value must change by exactly `change`. After a `reset_on` event
   (death empties the pockets) the count is unknown until the next counter event.
+- `needs`: event `event` may only happen while (or after) `needs` has: the vault is entered only
+  when its brazier burns. The other direction of `expect_after`: it finds bypasses, ways round
+  that the designer did not think of. Broken once is enough: a way in is a way in.
 - `value_range`: the value of `events` must stay within `min`..`max` (health never above 100).
 """
 
@@ -64,7 +67,18 @@ class ValueRange(BaseModel):
         return self
 
 
-AnyRule = ExpectAfter | CounterChange | ValueRange
+class Needs(BaseModel):
+    type: Literal["needs"]
+    name: str = Field(min_length=1, max_length=120)
+    event: EventName
+    needs: EventName
+    undone_by: EventName | None = None  # e.g. brazier_out: from then on it is needed again
+    subject: str | None = Field(default=None, max_length=120)  # only this object fulfils it
+    same_bot: bool = False  # the bot itself must have done it (picked up the key)
+    grace_s: float = Field(default=2.0, ge=0, le=60)  # still allowed this long after undone_by
+
+
+AnyRule = ExpectAfter | CounterChange | ValueRange | Needs
 Rule = Annotated[AnyRule, Field(discriminator="type")]
 _RULES: TypeAdapter[list[Rule]] = TypeAdapter(list[Rule])
 
@@ -109,9 +123,10 @@ def check_rules(
     (a single odd event can be a race between two bots; a bug repeats). Position: mean of where
     the bots were when the rule broke."""
     groups, totals = _evaluate(frames, events, rules)
+    once = {r.name for r in rules if r.type == "needs"}
     findings = []
     for (rule_name, subject), bad in groups.items():
-        if len(bad) < min_occurrences:
+        if len(bad) < (1 if rule_name in once else min_occurrences):
             continue
         pos = np.array([_position(frames, e["bot_id"], e["t"]) for e in bad]).mean(axis=0)
         findings.append(
@@ -168,6 +183,7 @@ def _evaluate(frames: pl.DataFrame, events: pl.DataFrame, rules: list[AnyRule]):
         "expect_after": _expect_after,
         "counter_change": _counter_change,
         "value_range": _value_range,
+        "needs": _needs,
     }
     for rule in rules:
         for e, broken in checkers[rule.type](rule, ev, end_t):
@@ -184,6 +200,21 @@ def _value_range(rule: ValueRange, ev: list[dict[str, Any]], end_t: float):
             low = rule.min is not None and e["value"] < rule.min
             high = rule.max is not None and e["value"] > rule.max
             yield e, low or high
+
+
+def _needs(rule: Needs, ev: list[dict[str, Any]], end_t: float):
+    since: dict[str, float] = {}  # who fulfilled it ("" = anybody) -> allowed until
+    for e in ev:
+        who = (e["bot_id"] or "") if rule.same_bot else ""
+        ours = rule.subject is None or e["subject"] == rule.subject
+        if e["name"] == rule.needs and ours:
+            since[who] = float("inf")
+        elif rule.undone_by and e["name"] == rule.undone_by and ours:
+            # Undone by the world (a fire burns out) or by the bot itself.
+            for k in [who] if rule.same_bot and who in since else list(since):
+                since[k] = min(since[k], e["t"] + rule.grace_s)
+        elif e["name"] == rule.event:
+            yield e, e["t"] > since.get(who, -1.0)
 
 
 def _expect_after(rule: ExpectAfter, ev: list[dict[str, Any]], end_t: float):

@@ -16,7 +16,9 @@ from playtest_ai.telemetry.loader import RunData
 def find_all(run: RunData, include_anomalies: bool = True) -> list[Finding]:
     findings = (
         find_trapped(run.frames)
-        + find_invisible_collisions(run.frames, run.visible_boxes)
+        + find_invisible_collisions(
+            run.frames, run.visible_boxes, bots_collide=run.meta.bots_collide
+        )
         + find_fall_through(
             run.frames,
             run.meta.kill_y,

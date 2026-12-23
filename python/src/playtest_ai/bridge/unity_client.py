@@ -69,6 +69,7 @@ class UnityClient:
         scene: str = "",
         inject_bugs: int = 0,
         goals: list[dict[str, Any]] | None = None,
+        task: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         body = {
             "run_id": run_id,
@@ -83,6 +84,7 @@ class UnityClient:
             "scene": scene,
             "inject_bugs": inject_bugs,
             "goals": goals or [],
+            **(task or {}),  # around, goal_share, places, avoid, game_player
             # Unity refuses the run if it would record somewhere we do not look.
             "data_dir": str(data_dir().resolve()),
         }

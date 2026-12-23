@@ -7,7 +7,7 @@ When a run ends, Unity also writes `run_complete.json` (`run_id`, `frames`, `dur
 
 | `type` | When | Fields |
 |---|---|---|
-| `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y`, `play_area` [min x, min z, max x, max z] (optional) |
+| `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y`, `play_area` [min x, min z, max x, max z] (optional), `bots_collide` (written only when `false`: bots pass through each other) |
 | `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`, `perf_hotspot`; visual: `missing_material`, `render_hole`, `stretched_texture`; mechanics: `broken_trigger`, `item_not_consumed`, `wall_clip`), `center` [x,y,z], `radius` |
 | `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots; `dynamic: true` (optional) for parts that move or come and go, such as doors and pickups (`IDynamicPart`, or anything with a Rigidbody or Animator): their box is where they were at the start |
 | `frame` | every tick, per bot | `t` (game seconds since start), `bot_id`, `pos` [x,y,z] (capsule centre), `vel` [x,y,z], `grounded`, `input` [move_x, move_z, jump], `fps` (real, unscaled) |

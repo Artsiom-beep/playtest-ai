@@ -10,7 +10,7 @@ namespace PlaytestAI.Bots
     /// time it "gives up" and respawns (a player would restart).
     /// No learning: this is the "before" in the coverage comparison with <see cref="ExplorerAgent"/>.
     /// </summary>
-    [RequireComponent(typeof(BotMotor))]
+    // Needs a BotBody next to it: PlaytestAI's own (BotMotor) or the game's player (PlayerBody).
     public class RandomWalkerBot : MonoBehaviour
     {
         public Bounds arena = new Bounds(Vector3.zero, new Vector3(38f, 10f, 38f));
@@ -46,11 +46,27 @@ namespace PlaytestAI.Bots
             new System.Collections.Generic.Dictionary<Transform, int>();
         const float DetourSeconds = 2.5f;
 
+        /// <summary>Optional: walk around walls along a route instead of straight at the target.</summary>
+        public RouteFinder routes;
+        /// <summary>Chance to go somewhere the long way round, through a random place near it: the
+        /// side routes nobody designed for are where many bugs are.</summary>
+        [Range(0f, 1f)] public float sideRouteChance = 0.35f;
+        const float RouteTargetSeconds = 20f; // a route is longer than a straight line
+        readonly System.Collections.Generic.List<Vector3> _route = new System.Collections.Generic.List<Vector3>();
+        int _corner;
+        float _routeAt = float.NegativeInfinity;
+        Vector3 _routeTo;
+        Vector3? _via;
+        const float ClimbSeconds = 8f, LeapSeconds = 4f;
+        bool _climb; // the detour leads up on something
+        float _leapUntil; // from up there straight at the goal, over whatever is in the way
+
         GoalPlan _plan;
         bool _wander = true, _onGoal;
         PlaytestAI.Mechanics.Interactable _targetObject;
 
-        BotMotor _motor;
+        BotBody _motor;
+        Collider _shape;
         System.Random _rng;
         Vector3 _target;
         float _targetSetAt;
@@ -60,7 +76,8 @@ namespace PlaytestAI.Bots
 
         void Awake()
         {
-            _motor = GetComponent<BotMotor>();
+            _motor = GetComponent<BotBody>();
+            _shape = GetComponentInChildren<Collider>();
             _motor.Respawned += OnRespawned;
         }
 
@@ -103,6 +120,8 @@ namespace PlaytestAI.Bots
                 _targetSetAt = Time.time;
                 _blockedFor = 0f;
                 _onGoal = true;
+                _target = _plan.Target.position;
+                ChooseSideRoute();
                 return;
             }
             _onGoal = false;
@@ -111,7 +130,12 @@ namespace PlaytestAI.Bots
             for (var i = 0; i < tries; i++)
             {
                 DrawTarget();
-                if (blockedDirection == null) return;
+                if (blockedDirection == null)
+                {
+                    ChooseSideRoute();
+                    return;
+                }
+                _via = null;
                 var to = _target - transform.position;
                 to.y = 0f;
                 if (Vector3.Dot(to.normalized, blockedDirection.Value.normalized) < 0.25f) return;
@@ -123,6 +147,7 @@ namespace PlaytestAI.Bots
             _targetSetAt = Time.time;
             _blockedFor = 0f;
             _targetObject = null;
+            _climb = false;
             // A curious player goes to things that look usable. All of them, buggy or not:
             // nothing here knows which ones are broken. (No RNG draw without interactables,
             // so runs of scenes without them are unchanged.)
@@ -133,17 +158,80 @@ namespace PlaytestAI.Bots
                 _target = _targetObject.transform.position;
                 return;
             }
-            if (targets != null && targets.Count > 0)
+            // Something is in the way of a goal: try other ways in, close to it.
+            if (routes != null && routes.Ready && _plan?.Target != null)
             {
-                _target = targets[_rng.Next(targets.Count)];
-                return;
+                var feet = Feet(transform.position);
+                if (routes.TryPlaceNear(feet, _plan.Target.position, 12f, _rng, out _target))
+                {
+                    _climb = _target.y - feet.y > RouteFinder.HigherPlace;
+                    return;
+                }
             }
-            _target = new Vector3(
+            _target = RandomPlace();
+        }
+
+        Vector3 Feet(Vector3 pos) => _shape != null ? new Vector3(pos.x, _shape.bounds.min.y, pos.z) : pos;
+
+        Vector3 RandomPlace()
+        {
+            if (targets != null && targets.Count > 0) return targets[_rng.Next(targets.Count)];
+            return new Vector3(
                 Mathf.Lerp(arena.min.x, arena.max.x, (float)_rng.NextDouble()),
                 0f,
                 Mathf.Lerp(arena.min.z, arena.max.z, (float)_rng.NextDouble()));
-            _targetSetAt = Time.time;
-            _blockedFor = 0f;
+        }
+
+        static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
+
+        void ChooseSideRoute()
+        {
+            _via = null;
+            _routeAt = float.NegativeInfinity;
+            if (routes == null || _rng.NextDouble() >= sideRouteChance) return;
+            var middle = (transform.position + _target) / 2f;
+            for (var i = 0; i < 6; i++)
+            {
+                var p = RandomPlace();
+                if (Flat(p - middle).magnitude > 15f) continue;
+                _via = p;
+                return;
+            }
+        }
+
+        /// <summary>Where to walk now: the next corner of the route, or straight at the target
+        /// when there is none (no routes, or as close as a route gets: a shut door).</summary>
+        Vector3 Steer(Vector3 pos)
+        {
+            if (routes == null || !routes.Ready || (_onGoal && Time.time < _leapUntil)) return _target;
+            if (_via.HasValue && Flat(_via.Value - pos).magnitude < 1.2f)
+            {
+                _via = null;
+                _routeAt = float.NegativeInfinity;
+            }
+            var newTarget = (_target - _routeTo).sqrMagnitude > 1f;
+            if (!_motor.Grounded)
+            {
+                // In the air the nearest floor may be the top of the platform the bot jumps at:
+                // a route from there leads straight into its side.
+                if (newTarget || _corner >= _route.Count) return _via ?? _target;
+            }
+            else if (Time.time - _routeAt > 3f || newTarget)
+            {
+                _routeAt = Time.time;
+                _routeTo = _target;
+                _corner = 0;
+                _route.Clear();
+                var feet = Feet(pos);
+                if (_via.HasValue && !routes.Find(feet, _via.Value, _route)) _via = null; // no way there
+                if (!_via.HasValue)
+                {
+                    _route.Clear();
+                    routes.Find(feet, _target, _route);
+                }
+            }
+            while (_corner < _route.Count && Flat(_route[_corner] - pos).magnitude < 0.3f) _corner++;
+            return _corner < _route.Count ? _route[_corner] : _via ?? _target;
         }
 
         void Update()
@@ -186,11 +274,20 @@ namespace PlaytestAI.Bots
                 to.y = 0f;
             }
             // A detour from an unfinished goal is short.
-            var patience = _plan?.Target != null ? DetourSeconds : retargetAfterSeconds;
-            if (!_onGoal && (to.magnitude < 0.75f || Time.time - _targetSetAt > patience)) PickTarget();
+            var patience = _climb ? ClimbSeconds : _plan?.Target != null ? DetourSeconds
+                : routes != null ? RouteTargetSeconds : retargetAfterSeconds;
+            var there = to.magnitude < 0.75f && (!_climb || Feet(pos).y > _target.y - 0.4f);
+            if (!_onGoal && (there || Time.time - _targetSetAt > patience))
+            {
+                if (_climb && there) _leapUntil = Time.time + LeapSeconds;
+                _climb = false;
+                PickTarget();
+            }
+            if (routes != null) to = Flat(Steer(pos) - pos);
 
             var v = _motor.Velocity;
-            var horizontalSpeed = new Vector2(v.x, v.z).magnitude;
+            // On the way to a goal only progress counts: sliding along a shut gate is being blocked.
+            var horizontalSpeed = _onGoal ? Vector3.Dot(v, to.normalized) : new Vector2(v.x, v.z).magnitude;
             // Blocked = no horizontal progress, in the air too: a bot that jumps at a wall is
             // still blocked (counting only on the ground reset the timer at every jump, and bots
             // hopped at a closed door until retargetAfterSeconds).

@@ -7,8 +7,10 @@ from pathlib import Path
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import ValidationError
 
 from playtest_ai import knowledge
+from playtest_ai.knowledge import Place
 from playtest_ai.mcp_server import tools
 from playtest_ai.mcp_server.server import mcp
 from playtest_ai.telemetry.schema import SCHEMA_VERSION
@@ -168,7 +170,7 @@ def test_runs_get_the_goals_and_can_go_without(
 
     class Client:
         def start_playtest(self, *args: object) -> dict:
-            sent.append(args[-1])
+            sent.append(args[-2])
             return {"accepted": True}
 
     monkeypatch.setattr(tools, "UnityClient", Client)
@@ -191,3 +193,56 @@ def test_an_agent_can_save_and_read_knowledge_over_mcp(project: Path) -> None:
     assert "untested_goals" in str(asyncio.run(mcp.call_tool("get_knowledge", {"scene": "Level"})))
     with pytest.raises(ToolError, match="no such file"):
         asyncio.run(mcp.call_tool("save_knowledge", args | {"sources": ["Assets/no.cs"]}))
+
+
+def test_the_agent_says_what_a_run_tests(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = []
+
+    class Client:
+        def start_playtest(self, *args: object) -> dict:
+            sent.append(args[-2:])
+            return {"accepted": True}
+
+    monkeypatch.setattr(tools, "UnityClient", Client)
+    places = [{"name": "vault", "around": "Altar", "radius": 4}]
+    tools.save_knowledge("Level", GOALS, RULES, [SOURCE], places=places, avoid=["Lava"])
+    new = {"name": "climb", "steps": [{"go_to": "Tower"}]}
+    out = tools.run_playtest(
+        scene="Level", run_id="a", goals=["heal", new], around="Altar", around_m=9, goal_share=1
+    )
+    assert out["goals"] == ["heal", "climb"]
+    (goals, task) = sent[0]
+    assert [g["steps"][0]["go_to"] for g in goals] == ["Spring_*", "Tower"]
+    assert task == {
+        "goal_share": 1,
+        "game_player": True,
+        "around": "Altar",
+        "around_m": 9,
+        "places": places,
+        "avoid": ["Lava"],
+    }
+    for bad, message in [
+        ({"goals": ["nope"]}, "no saved goal 'nope'"),
+        ({"goals": []}, "1..32"),
+        ({"goals": [{"name": "x"}]}, "invalid goal"),
+        ({"goals": ["heal"], "bot_type": "npc"}, "bot_type"),
+        ({"around": "../x"}, "around"),
+        ({"around_m": 0}, "around_m"),
+        ({"goal_share": 2}, "goal_share"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            tools.run_playtest(scene="Level", run_id="b", **bad)
+
+
+def test_find_bugs_lists_the_games_own_errors(project: Path) -> None:
+    message = "NullReferenceException @ Brazier.Update () (at Assets/Game/Brazier.cs:4)"
+    _record(project, "r", [(3, "game_error", message, None), (4, "game_error", message, None)])
+    assert tools.find_bugs("r")["game_errors"] == [{"message": message, "count": 2, "first_t": 3.0}]
+
+
+def test_place_is_a_circle_or_a_room_between_walls() -> None:
+    room = Place(name="vault", between=["Vault_W", "Vault_S2"])
+    assert room.model_dump(exclude_none=True)["between"] == ["Vault_W", "Vault_S2"]
+    for wrong in ({}, {"around": "Altar", "between": ["A", "B"]}, {"between": ["Vault_W"]}):
+        with pytest.raises(ValidationError):
+            Place(name="vault", **wrong)

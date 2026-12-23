@@ -61,8 +61,23 @@ namespace PlaytestAI.Session
         public string data_dir = "";
         /// <summary>Mutation testing: random gameplay bugs of each kind to plant (BugInjector).</summary>
         public int inject_bugs;
-        /// <summary>What players do in this scene; every second walker follows these goals.</summary>
+        /// <summary>What players do in this scene; a share of the walkers follows these goals.</summary>
         public List<PlaytestGoal> goals = new List<PlaytestGoal>();
+        /// <summary>Not all by default: goals lead to what the agent thought of, wandering to the rest.</summary>
+        public float goal_share = 0.5f;
+        /// <summary>Test only this part of the level: bots start and wander around objects of this
+        /// kind ("" = everywhere). Goals may lead out of it.</summary>
+        public string around = "";
+        public float around_m = 15f;
+        /// <summary>Named parts of the level: "entered:name" is logged when a bot comes in.</summary>
+        public List<PlaytestPlace> places = new List<PlaytestPlace>();
+        /// <summary>Kinds of objects routes keep away from (lava).</summary>
+        public List<string> avoid = new List<string>();
+        /// <summary>Who walks along routes: 0 = nobody, 1 = bots with goals, 2 = also every second
+        /// wandering bot. The rest walks straight at things and bumps into them.</summary>
+        public int routes = 1;
+        /// <summary>false = PlaytestAI's own capsule even if the game's player has a PlayerBody.</summary>
+        public bool game_player = true;
     }
 
     /// <summary>
@@ -102,6 +117,9 @@ namespace PlaytestAI.Session
         // Scene without spawn points: walk targets, all walkable floor, bugs included (bots must
         // not avoid what they are testing; spawns do keep away from bugs).
         List<Vector3> _walkTargets;
+        readonly RouteFinder _routes = new RouteFinder();
+        PlayerBody _playerTemplate;
+        int _wanderers;
         readonly Dictionary<Transform, int> _goalVisits = new Dictionary<Transform, int>();
 
         void Awake() => Current = this;
@@ -131,12 +149,21 @@ namespace PlaytestAI.Session
                 BugInjector.InjectRandom(new System.Random(Request.seed + 7), Mathf.Min(Request.inject_bugs, 5), Area,
                     explicitSpawns, transform);
             FindSpawns(explicitSpawns);
+            if (!Request.training && !isNpc)
+            {
+                FocusOnPart();
+                if (Request.routes > 0) _routes.Build(Area, Request.avoid);
+                if (Request.game_player && Request.bot_type == "random")
+                    _playerTemplate = FindFirstObjectByType<PlayerBody>(FindObjectsInactive.Include);
+                if (_playerTemplate != null) _playerTemplate.gameObject.SetActive(false); // bots play it
+            }
 
             ShotCapture shots = null;
             if (!Request.training)
             {
                 yield return SetSpeed(Request.time_scale);
-                recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, Area);
+                recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, Area,
+                    botsCollide: isNpc);
                 if (Request.screenshots)
                 {
                     shots = GetComponent<ShotCapture>();
@@ -145,6 +172,8 @@ namespace PlaytestAI.Session
                 }
             }
 
+            using var errors = new ErrorWatch();
+            var bodies = new List<BotBody>();
             for (var i = 0; i < Request.bots; i++)
             {
                 // Seeded jitter (up to 1 m): without it a trained (deterministic) explorer played
@@ -154,10 +183,16 @@ namespace PlaytestAI.Session
                     spawn += new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f, UnityEngine.Random.Range(-1f, 1f));
                 var botPrefab = mixed && i % 2 == 0 ? explorerBotPrefab : prefab;
                 var bot = SpawnBot(botPrefab, spawn, isNpc ? $"leader_{i:00}" : $"bot_{i:00}", i);
+                bodies.Add(bot.GetComponent<BotBody>());
                 if (isNpc) SpawnNpc(bot, spawn + new Vector3(-2f, 0f, 0f), i);
             }
+            // Companions and trainees learned with collisions; they stay as they were.
+            if (!isNpc && !Request.training) BotBody.IgnoreEachOther(bodies);
 
             if (Request.training) yield break; // runs until mlagents-learn closes the player
+            if (_playerTemplate != null) recorder.LogEvent(PlaytestEvents.World, "bot_body", _playerTemplate.name, null);
+            if (Request.places != null && Request.places.Count > 0)
+                gameObject.AddComponent<PlaceWatch>().Begin(Request.places, recorder.Sources);
 
             yield return new WaitForSeconds(Request.duration_s);
             if (shots != null) shots.End();
@@ -201,7 +236,44 @@ namespace PlaytestAI.Session
             _vSync = -1;
         }
 
-        void OnDestroy() => ResetSpeed(); // Play Mode stopped by hand
+        void OnDestroy() // also when Play Mode is stopped by hand
+        {
+            ResetSpeed();
+            _routes.Remove();
+        }
+
+        /// <summary>Keep the starts and walk targets near the objects the agent asked for.</summary>
+        void FocusOnPart()
+        {
+            if (string.IsNullOrEmpty(Request.around)) return;
+            var centres = GoalPlan.Find(Request.around);
+            bool Near(Vector3 p)
+            {
+                foreach (var c in centres)
+                    if (new Vector2(p.x - c.position.x, p.z - c.position.z).magnitude <= Request.around_m) return true;
+                return false;
+            }
+            var targets = (_walkTargets ?? SpawnFinder.Walkable(Area, forSpawns: false)).FindAll(Near);
+            var starts = SpawnFinder.Walkable(Area).FindAll(Near);
+            if (targets.Count == 0 || starts.Count == 0)
+            {
+                Debug.LogError($"[PlaytestAI] around '{Request.around}': no walkable floor there, testing everywhere.");
+                return;
+            }
+            _walkTargets = targets;
+            LevelGeometry.Shuffle(starts, new System.Random(Request.seed));
+            _spawns.Clear();
+            _spawns.AddRange(starts);
+        }
+
+        /// <summary>Many games know the player by its tag and layer: look like it.</summary>
+        static void LookLikeThePlayer(GameObject bot)
+        {
+            var player = GameObject.FindWithTag("Player");
+            if (player != null && player.GetComponentInParent<ITelemetrySource>() == null)
+                foreach (var t in bot.GetComponentsInChildren<Transform>()) t.gameObject.layer = player.layer;
+            bot.tag = "Player";
+        }
 
         /// <summary>
         /// The scene's spawn points if it has some (the arena), otherwise walkable floor found by
@@ -252,9 +324,19 @@ namespace PlaytestAI.Session
 
         GameObject SpawnBot(GameObject prefab, Vector3 spawn, string name, int i)
         {
-            var bot = Instantiate(prefab, spawn, Quaternion.identity);
-            bot.name = name;
-            var motor = bot.GetComponent<BotMotor>();
+            GameObject bot;
+            if (_playerTemplate != null)
+            {
+                bot = PlayerBody.Copy(_playerTemplate, spawn, name).gameObject;
+                bot.AddComponent<RandomWalkerBot>();
+            }
+            else
+            {
+                bot = Instantiate(prefab, spawn, Quaternion.identity);
+                bot.name = name;
+                LookLikeThePlayer(bot);
+            }
+            var motor = bot.GetComponent<BotBody>();
             motor.botId = name;
             motor.SetSpawn(spawn);
             motor.respawnY = Area.KillY - 20f; // well under kill_y, so telemetry sees the fall
@@ -270,12 +352,16 @@ namespace PlaytestAI.Session
                 walker.arena = new Bounds(new Vector3(centre.x, 0f, centre.y), new Vector3(size.x, 10f, size.y));
                 if (_walkTargets != null) walker.targets = _walkTargets; // walk only to reachable floor
                 walker.useInteractables = actions != null && actions.interact;
-                // Only half: goals lead to what the agent thought of, wandering to the rest.
-                if (i % 2 == 1)
+                // Spread evenly: with a share of 0.5, bots 1, 3, 5...
+                var share = Request.goals != null && Request.goals.Count > 0 ? Mathf.Clamp01(Request.goal_share) : 0f;
+                var hasGoals = Mathf.FloorToInt((i + 1) * share) > Mathf.FloorToInt(i * share);
+                if (hasGoals)
                 {
                     walker.goals = Request.goals;
                     walker.goalVisits = _goalVisits;
                 }
+                if (_routes.Ready && (hasGoals ? Request.routes >= 1 : Request.routes >= 2 && _wanderers++ % 2 == 1))
+                    walker.routes = _routes;
             }
             if (Request.training && bot.TryGetComponent<Agent>(out var agent)) agent.MaxStep = trainingEpisodeSteps;
             TelemetryRecorder.Instance?.Register(motor);

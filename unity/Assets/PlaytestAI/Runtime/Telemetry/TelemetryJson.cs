@@ -14,14 +14,16 @@ namespace PlaytestAI.Telemetry
         public const int SchemaVersion = 2;
 
         public static string Meta(string runId, string scene, string build, string startedAtIso,
-            float tickHz, int botCount, float killY, Vector2 playMin, Vector2 playMax)
+            float tickHz, int botCount, float killY, Vector2 playMin, Vector2 playMax,
+            bool botsCollide = true)
         {
             return "{\"type\":\"meta\",\"schema_version\":" + SchemaVersion +
                    ",\"run_id\":" + Str(runId) + ",\"scene\":" + Str(scene) + ",\"build\":" + Str(build) +
                    ",\"source\":\"unity\",\"started_at\":" + Str(startedAtIso) +
                    ",\"tick_hz\":" + Num(tickHz) + ",\"bot_count\":" + botCount.ToString(CultureInfo.InvariantCulture) +
                    ",\"kill_y\":" + Num(killY) +
-                   ",\"play_area\":[" + Num(playMin.x) + "," + Num(playMin.y) + "," + Num(playMax.x) + "," + Num(playMax.y) + "]}";
+                   ",\"play_area\":[" + Num(playMin.x) + "," + Num(playMin.y) + "," + Num(playMax.x) + "," + Num(playMax.y) + "]" +
+                   (botsCollide ? "" : ",\"bots_collide\":false") + "}";
         }
 
         public static string PlantedBug(string bugId, string kind, Vector3 center, float radius)

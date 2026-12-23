@@ -169,6 +169,7 @@ def find_invisible_collisions(
     margin: float = 0.7,
     bot_clearance: float = 1.5,
     max_along: float = 0.5,
+    bots_collide: bool = True,
 ) -> list[Finding]:
     candidates = _blocked_hits(frames, window_s, max_displacement, min_input, min_duration_s)
     if {"vx", "vz"} <= set(frames.columns):
@@ -177,7 +178,7 @@ def find_invisible_collisions(
         h
         for h in candidates
         if not _explained_by_geometry(h, boxes, margin)
-        and not _explained_by_other_bot(h, frames, bot_clearance)
+        and not (bots_collide and _explained_by_other_bot(h, frames, bot_clearance))
     ]
     findings = cluster_points(
         "invisible_collision",

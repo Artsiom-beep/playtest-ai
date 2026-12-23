@@ -19,7 +19,7 @@ namespace PlaytestAI.BugInjection
             var rb = other.attachedRigidbody;
             if (rb == null) return;
             rb.AddForce(Vector3.up * upwardVelocity + Random.insideUnitSphere * 5f, ForceMode.VelocityChange);
-            var motor = rb.GetComponent<BotMotor>();
+            var motor = rb.GetComponent<BotBody>();
             if (motor != null) motor.Log("launched");
         }
     }

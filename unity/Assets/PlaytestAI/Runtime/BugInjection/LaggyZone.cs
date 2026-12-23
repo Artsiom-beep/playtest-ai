@@ -21,7 +21,7 @@ namespace PlaytestAI.BugInjection
             var n = Physics.OverlapSphereNonAlloc(transform.position, radius, _hits, ~0, QueryTriggerInteraction.Ignore);
             var bots = 0;
             for (var i = 0; i < n; i++)
-                if (_hits[i].GetComponent<BotMotor>() != null) bots++;
+                if (_hits[i].GetComponent<BotBody>() != null) bots++;
             if (bots == 0) return;
 
             var sw = Stopwatch.StartNew();

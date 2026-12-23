@@ -86,7 +86,10 @@ def test_floor_under_feet_does_not_explain_a_block() -> None:
 def test_block_by_another_bot_is_expected() -> None:
     blocked = _blocked_twice(3.0, 3.0, "a")
     other = blocked.with_columns(bot_id=pl.lit("b"), x=pl.lit(3.8), ix=pl.lit(0.0))
-    assert find_invisible_collisions(pl.concat([blocked, other]), boxes=[]) == []
+    both = pl.concat([blocked, other])
+    assert find_invisible_collisions(both, boxes=[]) == []
+    # Bots that pass through each other cannot be the reason.
+    assert len(find_invisible_collisions(both, boxes=[], bots_collide=False)) == 1
 
 
 def test_fall_through_reports_last_ground_contact() -> None:

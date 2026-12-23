@@ -21,7 +21,7 @@ UNITY_VISIBLE_BOX = '{"type":"visible_box","name":"Wall_N","min":[-21,0,20],"max
 UNITY_META = (
     '{"type":"meta","schema_version":2,"run_id":"court_s1","scene":"Courtyard","build":"0.1",'
     '"source":"unity","started_at":"2026-12-14T10:00:00Z","tick_hz":10,"bot_count":16,'
-    '"kill_y":-11.5,"play_area":[-24.5,-12,8,28.25]}'
+    '"kill_y":-11.5,"play_area":[-24.5,-12,8,28.25],"bots_collide":false}'
 )
 
 
@@ -29,6 +29,7 @@ def test_parses_unity_meta_with_play_area() -> None:
     meta = parse_line(UNITY_META)
     assert isinstance(meta, Meta)
     assert meta.play_area == (-24.5, -12.0, 8.0, 28.25)
+    assert not meta.bots_collide
     # Runs written before play_area existed were all on the test arena.
     old = parse_line(UNITY_META.replace(',"play_area":[-24.5,-12,8,28.25]', ""))
     assert isinstance(old, Meta) and old.play_area is None

@@ -11,28 +11,35 @@ namespace EmberKeeper
     {
         public float speed = 6f, jump = 6f;
         public Vector3 cameraOffset = new Vector3(0f, 13f, -10f);
+        /// <summary>Not the keyboard but something else (a test bot) sets <see cref="move"/> and calls Jump.</summary>
+        public bool remote;
+        public Vector2 move;
         Rigidbody _body;
         bool _jump;
+
+        public void Jump() => _jump = true;
 
         void Start() => _body = GetComponent<Rigidbody>();
 
         void Update()
         {
-            if (JumpPressed()) _jump = true;
+            if (remote) return;
+            move = Move();
+            if (JumpPressed()) Jump();
         }
 
         void FixedUpdate()
         {
-            var move = Vector2.ClampMagnitude(Move(), 1f) * speed;
+            var velocity = Vector2.ClampMagnitude(move, 1f) * speed;
             var grounded = Physics.Raycast(transform.position, Vector3.down, 1.1f, ~0, QueryTriggerInteraction.Ignore);
-            _body.linearVelocity = new Vector3(move.x, _jump && grounded ? jump : _body.linearVelocity.y, move.y);
+            _body.linearVelocity = new Vector3(velocity.x, _jump && grounded ? jump : _body.linearVelocity.y, velocity.y);
             _jump = false;
         }
 
         void LateUpdate()
         {
             var cam = Camera.main;
-            if (cam == null || !Application.isFocused) return;
+            if (remote || cam == null || !Application.isFocused) return;
             cam.transform.SetPositionAndRotation(transform.position + cameraOffset, Quaternion.Euler(52f, 0f, 0f));
         }
 

@@ -52,6 +52,7 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     hotspots, out-of-bounds escapes, bots passing through walls, broken mechanics rules (doors,
     keys; see check_rules) and, for runs with screenshots, visual bugs (missing
     material, holes in rendering, stretched textures) located from the screenshots.
+    `game_errors` lists errors and exceptions of the game's own scripts during the run.
 
     If the level has planted (known) bugs, also returns recall/precision against them.
     """
@@ -62,7 +63,7 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
 def check_rules(run_id: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
     """Check rules about the game's mechanics on a run, from the game's own events.
 
-    Read the game's scripts first, then state what they promise as rules. Three kinds:
+    Read the game's scripts first, then state what they promise as rules. Four kinds:
     - {"type": "expect_after", "name": "...", "when": "lever_pulled", "expect": "door_opened",
        "cancelled_by": "door_closed", "within_s": 2}: after `when` on an object, that object
        must reach `expect` within the time (with `cancelled_by`: be in that state then).
@@ -72,6 +73,9 @@ def check_rules(run_id: str, rules: list[dict[str, Any]]) -> dict[str, Any]:
        that change the count without reporting it.
     - {"type": "value_range", "name": "...", "events": ["healed"], "min": 0, "max": 100}: the
        value of these events must stay within the limits (either one can be left out).
+    - {"type": "needs", "name": "...", "event": "entered:vault", "needs": "brazier_lit",
+       "undone_by": "brazier_out", "subject": "Brazier_NE"}: `event` may only happen while
+       `needs` holds. Finds bypasses. Optional "same_bot": true (that bot has the key).
     Returns violations broken at least twice per object, `checks` (how often each rule was
     tested, per object) and how often each event occurred. An object missing from `checks` was
     never tested: no bot used it, so its rule is unproven, not passed.
@@ -96,6 +100,8 @@ def save_knowledge(
     rules: list[dict[str, Any]],
     sources: list[str],
     notes: str = "",
+    places: list[dict[str, Any]] | None = None,
+    avoid: list[str] | None = None,
 ) -> dict[str, Any]:
     """Save what you learned from the game's scripts about one scene (replaces what was saved).
 
@@ -107,11 +113,17 @@ def save_knowledge(
         game logs this event for the bot; use it on the last step wherever there is one).
         Cover every mechanic, also short ones (one step).
     rules: what the scripts promise, as in check_rules. find_bugs then checks them on every run.
+    places: parts of the level with a name. A room: [{"name": "vault", "between": ["Vault_W",
+        "Vault_S2"]}], walls that enclose it; a spot: [{"name": "altar", "around": "Vault_Altar",
+        "radius": 4}]. "entered:vault" is then logged when a bot comes in, for `needs` rules.
+    avoid: kinds of objects a player keeps away from (["Lava"]); only wandering bots walk in.
+    Look for bypasses too: a goal that goes straight for something locked makes bots try every way
+    in, and a `needs` rule tells you if one of them got there.
     sources: the files you read ("Assets/Game/Brazier.cs"), to notice later changes.
     Describe how the game is meant to be played, not where you suspect a bug: half of the bots
     follow the goals, the rest explore freely.
     """
-    return tools.save_knowledge(scene, goals, rules, sources, notes)
+    return tools.save_knowledge(scene, goals, rules, sources, notes, places, avoid)
 
 
 @tool
@@ -149,6 +161,11 @@ def run_playtest(
     scene: str = "",
     inject_bugs: int = 0,
     use_knowledge: bool = True,
+    goals: list[str | dict[str, Any]] | None = None,
+    around: str = "",
+    around_m: float = 15.0,
+    goal_share: float = 0.5,
+    game_player: bool = True,
 ) -> dict[str, Any]:
     """Start a playtest in the open Unity Editor (Play Mode) with N bots for duration_s seconds.
 
@@ -170,6 +187,14 @@ def run_playtest(
     use_knowledge: half of the random walkers follow the scene's saved goals, least tested ones
         first (get_knowledge). False = all wander; also needed to repeat a seed exactly, because
         what counts as least tested changes with every run.
+    You decide what a run tests:
+    goals: only these: names of saved goals and/or new goals written out as in save_knowledge
+        (a one-off task needs no saving). Default: all saved goals.
+    around, around_m: bots start and wander only near objects of this kind ("Vault_Gate"), to
+        test one part of a level. Default: everywhere.
+    goal_share: share of the walkers that do the goals (0-1); 1 = nobody wanders.
+    game_player: true = play the game's own player character if it has a PlayerBody adapter
+        (docs/your-own-game.md), so its controller is tested too.
     Returns the run_id; then call wait_for_run(run_id) and find_bugs(run_id).
     """
     return tools.run_playtest(
@@ -184,6 +209,11 @@ def run_playtest(
         scene=scene,
         inject_bugs=inject_bugs,
         use_knowledge=use_knowledge,
+        goals=goals,
+        around=around,
+        around_m=around_m,
+        goal_share=goal_share,
+        game_player=game_player,
     )
 
 

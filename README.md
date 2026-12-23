@@ -24,7 +24,7 @@ An AI agent runs all of this through MCP: `run_playtest` → `wait_for_run` → 
 | Bug type | How it is detected |
 |---|---|
 | Stuck spots | Bot keeps pushing input but stays within 2.5 m for 6 s; DBSCAN by location |
-| Invisible walls | Bot blocked where no visible geometry (exported render bounds) or other bot explains it |
+| Invisible walls | Bot blocked where no visible geometry (exported render bounds) explains it (nor another bot, in runs where bots collide) |
 | Fall-through | Bot drops through a drawn floor, out of the world or onto something below it; reported where it went through |
 | Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
 | Perf drops | Frame time regressed on per-cell bot occupancy (non-negative Lasso): *where* the lag comes from |
@@ -69,7 +69,8 @@ Measured on Ember Keeper, 16 bots × 240 s of game time:
 
 Quality on fresh seeds 41–45 (5 runs each, 16 bots × 120 s): arena 98% recall / 96% precision,
 MechanicsLab 100% / 75%, Courtyard with injected bugs 86% / 84%. At ×5 on seeds 31–35 the last
-two were 100% / 70% and 85% / 92%. A game with heavy frames gains less.
+two were 100% / 70% and 85% / 92%. A game with heavy frames gains less. Since Phase 13, where bots no
+longer push each other, seeds 141–145 give 100% / 97%, 100% / 87% and 90% / 93%.
 
 ### Knowledge base per project
 
@@ -95,6 +96,38 @@ this), 16 bots, runs with the bug found, wandering → with knowledge:
 
 The price is in the last row: fewer wandering bots find some geometry bugs later. The goals were
 written by the same agents that built the game, so on an unknown game expect a smaller gain.
+
+### The agent decides what a run tests
+
+Bots do not have to play the whole game. The agent says which part and which mechanics, for example
+"one minute, all bots, only the vault":
+
+```python
+run_playtest(scene="EmberLevel", goals=["vault_without_ember"], around="Vault_Gate", goal_share=1, duration_s=60)
+```
+
+- **Ways round.** Bots with a goal plan a route from what a player *sees*, so they still walk into
+  invisible walls and over floors without a collider. A third of the ways are detours. Where the way
+  ends at something shut, they climb crates and ledges nearby and try to jump over.
+- **Bypass rule.** `needs`: "nobody is in the vault before its brazier burns". The agent names the
+  room by its walls; the game needs no code for it.
+- **Your own character.** With a small adapter (about 20 lines) bots play the game's own player
+  controller instead of our capsule.
+- **Errors in your scripts** during a run are listed by `find_bugs` with file and line.
+
+Test: we put two crates beside the vault's wall, a mistake a level designer can make. Ten seeds not
+used before (141–150), 16 bots playing the game's own character:
+
+| Runs that reported a way into the shut vault | With crates | Original level |
+|---|---|---|
+| Aimed at the vault, 60 s (about 3 s to run) | **8 of 10** | 1 of 10, and it was **real** |
+| Normal run, 240 s | 1 of 10 | 0 of 10 |
+
+The climbing was developed on this same crate layout, so 8 of 10 says it repeats on new seeds, not how
+it does on another level. Aim a run at what you want tested: a normal run spreads its bots over everything. The one report
+on the original level is a bug nobody planted or knew about: a second jump in the air over a brazier
+carries the player onto the wall ([BUGS.md](examples/EmberKeeper/BUGS.md)). Finding the seven known
+bugs did not get worse: 7.0 of 7 per 240 s run, with our capsule and with the game's own character.
 
 **The tool found real bugs nobody planted.** After the friction fix, most remaining "false"
 `stuck` findings clustered under the floating platforms and the raised end of the ramp: bot
@@ -294,10 +327,12 @@ game: [docs/your-own-game.md](docs/your-own-game.md).
 - **Bots do not play to win.** They follow single goals from the knowledge base; without one they
   use mechanics by accident. `find_bugs` lists the rules no bot tested.
 - **Mechanics need hooks.** Rules only see what the game reports with `PlaytestEvents.Log`, and
-  bots can only use actions that go through `BotMotor` and `Interactable`.
-- **Bots walk straight at their targets.** There is no path finding, so in levels with many walls
-  `stuck` still gives false findings (8 in 5 mechanics lab runs).
-- **A dash looks like a physics glitch** to the anomaly detector (2 false findings in the same runs).
+  bots can only use actions that go through `BotMotor`, `Interactable` or your `PlayerBody` adapter.
+- **Only bots with goals plan routes.** Wandering bots walk straight at things and bump into them on
+  purpose. `stuck` still gives false findings: 4 in 15 runs of our three test levels, and 2 of 10
+  runs aimed at a shut gate reported bots waiting in front of it.
+- **Bots do not fly, swim or drive**, and gravity must point down.
+- **A dash looks like a physics glitch** to the anomaly detector (2 false findings in 5 mechanics lab runs).
 - **The visual model knows two art styles.** A new one needs its own training runs
   (`visual-train`, see Quick start), and even then flat untextured surfaces cause false findings.
 - **One seed is one sample.** In fast mode the same seed gives the same run on the same machine,
@@ -406,7 +441,8 @@ The model is still below its teacher.
 - [x] **Phase 10: a separate game.** PlaytestAI as a package in another Unity project, driven over MCP: all 8 bugs found, 7.1 of 8 per run
 - [x] **Phase 11: speed.** As-fast-as-possible runs (default), cached screenshot features: 4 minutes of game time in 5 s instead of 48 s, same bugs found, and the same seed repeats the run exactly
 - [x] **Phase 12: knowledge base.** Goals and rules per scene, written by the agent from the game's scripts; mechanics bugs found in 10 of 10 runs instead of 6–7
-- [ ] **Next.** Regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
+- [x] **Phase 13: ways round and aimed runs.** Routes from visible geometry, bypass rule, named places, the agent picks goals and part of the level, bots play the game's own character, script errors; planted bypass found in 8 of 10 one-minute runs, plus one real bypass nobody knew about
+- [ ] **Next.** A game somebody else wrote; regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout
 

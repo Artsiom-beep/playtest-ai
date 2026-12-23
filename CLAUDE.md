@@ -17,6 +17,7 @@ this to AI agents. The same data trains NPCs (ML-Agents: BC + GAIL, then PPO).
 - `unity/Assets/PlaytestAI/Tests/EditMode`: NUnit tests
 - `python/src/playtest_ai`: `telemetry` (schema + loader), `analysis` (detectors), `vision` (screenshots, cell features, visual classifier), `evaluation`, `reports`, `bridge`, `mcp_server`
 - `python/src/playtest_ai/knowledge.py` + `unity/.../Bots/GoalPlan.cs`: per-scene knowledge (goals, rules, source hashes) in `<data dir>/knowledge/`; goals name kinds of objects, never positions or suspected bugs
+- `unity/.../Bots/RouteFinder.cs`: routes from *drawn* geometry (never from colliders: bots must still walk into invisible walls); `unity/.../Movement/BotBody.cs`: what a bot steers, `BotMotor` (our capsule) or `PlayerBody` (adapter to a game's own player); `Session/PlaceWatch.cs`: named places and the game's own errors
 - `python/training`: separate uv env + ML-Agents YAML configs (mlagents pins old deps; never merge into the main env)
 - `python/src/playtest_ai/vision/pretrained`: the released visual model (used when `data/models/` has none); after retraining for a release, copy the new file there
 - `unity/Assets/PlaytestAI/package.json`: other Unity projects use this folder as a package (`docs/your-own-game.md`); nothing in it may assume this repository (paths, the arena)

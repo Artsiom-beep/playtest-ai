@@ -58,9 +58,9 @@ namespace PlaytestAI.Tests
             const string expected =
                 "{\"type\":\"meta\",\"schema_version\":2,\"run_id\":\"court_s1\",\"scene\":\"Courtyard\",\"build\":\"0.1\"," +
                 "\"source\":\"unity\",\"started_at\":\"2026-12-14T10:00:00Z\",\"tick_hz\":10,\"bot_count\":16," +
-                "\"kill_y\":-11.5,\"play_area\":[-24.5,-12,8,28.25]}";
+                "\"kill_y\":-11.5,\"play_area\":[-24.5,-12,8,28.25],\"bots_collide\":false}";
             var json = TelemetryJson.Meta("court_s1", "Courtyard", "0.1", "2026-12-14T10:00:00Z", 10f, 16, -11.5f,
-                new Vector2(-24.5f, -12f), new Vector2(8f, 28.25f));
+                new Vector2(-24.5f, -12f), new Vector2(8f, 28.25f), botsCollide: false);
             Assert.AreEqual(expected, json);
         }
 

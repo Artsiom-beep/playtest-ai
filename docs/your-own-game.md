@@ -12,8 +12,32 @@ In your project's `Packages/manifest.json` (Unity 6.3):
 ```
 
 Your scenes need no changes: start points, the play area and the kill height come from the level's
-colliders. Bots use their own body and movement, not your player controller, so check that your
-level fits a 2 m tall character that walks at 5 m/s and jumps about 1.8 m.
+colliders. By default bots use their own body: a 2 m tall capsule that walks at 5 m/s and jumps
+about 1.8 m, with the `Player` tag and your player's layer, so triggers that look for those react.
+
+### Let bots play your own character (recommended)
+
+Then your controller, its size and speed, and every script that needs a component of the player are
+tested too. Add one small class to the player object; an agent can write it from your scripts:
+
+```csharp
+public class HeroBody : PlaytestAI.Movement.PlayerBody
+{
+    Hero _hero;
+    void Awake() => _hero = GetComponent<Hero>();
+    protected override void OnBecomeBot() => _hero.readKeyboard = false;   // once per bot copy
+    protected override void Drive(Vector3 direction, bool jump)            // every physics step
+    {
+        _hero.move = direction;   // world space, length 0..1
+        if (jump) _hero.Jump();
+    }
+    public override bool Interact() { _hero.Use(); return true; }          // optional
+}
+```
+
+A playtest copies the player once per bot and switches off the copies' cameras. In normal play the
+component does nothing. `Rigidbody` and `CharacterController` players both work.
+`run_playtest(game_player=false)` goes back to PlaytestAI's capsule.
 
 ## 2. Start the bridge and point the MCP server at your game's data
 
@@ -62,6 +86,7 @@ One line per mechanic. The agent reads your scripts and passes rules to `check_r
 | `expect_after` | after A, B must follow | a fed brazier burns |
 | `counter_change` | a count changes by exactly N (`reset_on`: events that empty it) | an ember gives one |
 | `value_range` | a value stays within limits | health never above 100 |
+| `needs` | A only while (or after) B | nobody is in the vault before its brazier burns |
 
 Look at `checks` in the answer: it says how often each rule was tested per object. An object that is
 missing there was never used by a bot, so nothing is proven about it.
@@ -95,6 +120,41 @@ checks the rules on every run. `get_knowledge` shows what runs have tested since
 `stale_files` when scripts changed. The file is `PlaytestData/knowledge/<scene>.json`: commit it
 (ignore `PlaytestData/*` but not `PlaytestData/knowledge/`). A full example:
 [EmberLevel.json](../examples/EmberKeeper/PlaytestData/knowledge/EmberLevel.json).
+
+### Bypasses
+
+Many bugs are ways round: a wall one can climb, a gate one can slip through. Give the place a name
+and say what it needs. No code in the game:
+
+```json
+"places": [{"name": "vault", "between": ["Vault_W", "Vault_S2"]}],
+"avoid": ["Lava"],
+"goals": [{"name": "vault_without_ember", "steps": [{"go_to": "Vault_Altar"}]}],
+"rules": [{"type": "needs", "name": "the vault is shut without its brazier",
+           "event": "entered:vault", "needs": "brazier_lit", "undone_by": "brazier_out",
+           "subject": "Brazier_NE"}]
+```
+
+A room is given by walls that enclose it (`between`); a spot in the open by a circle around an object
+(`"around": "Vault_Altar", "radius": 4`). The goal sends bots straight at the locked place. Where the
+way ends they try other ways in, also over crates, ledges and roofs, and the rule reports it if one
+gets there. In a normal run only a few bots try this; to test one place properly, give it a run of
+its own (next section).
+
+### Tell a run what to test
+
+Bots do not have to play the whole game. The agent picks the part and the mechanics per run:
+
+| `run_playtest` | |
+|---|---|
+| `goals=["feed_brazier"]` | only these saved goals; new ones can be written out in full |
+| `around="Vault_Gate", around_m=12` | start and wander only near these objects |
+| `goal_share=1.0` | every bot does the goals, nobody wanders |
+
+### Errors of the game itself
+
+`find_bugs` returns `game_errors`: exceptions and errors your scripts logged while the bots played,
+with the line in your code. This works without any integration.
 
 ## 5. Screenshots: calibrate first
 

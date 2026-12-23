@@ -60,7 +60,9 @@ Default rules (`analysis/mechanics.py`; agents pass their own to the MCP tool `c
 | unlocking a door spends a key | `counter_change` | `key_picked` / `door_unlocked` carry the actor's key count; on `door_unlocked` it must drop by 1 |
 
 Agents can also use `value_range` (a value stays within `min`..`max`) and `reset_on` for `counter_change`
-(events that change the count without reporting it, such as dying). `checks` in the answer of
+(events that change the count without reporting it, such as dying). `needs` finds bypasses: an event
+(`entered:vault`) may only happen while or after another one (`brazier_lit`, until `undone_by`); one
+violation is enough for a finding. `checks` in the answer of
 `check_rules` says how often each rule was tested per object.
 
 ## Detectors

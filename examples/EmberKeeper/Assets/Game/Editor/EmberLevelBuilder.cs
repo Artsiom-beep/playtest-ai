@@ -149,6 +149,7 @@ namespace EmberKeeper.EditorTools
             go.GetComponent<Collider>().sharedMaterial = slick;
             go.AddComponent<Rigidbody>().constraints = RigidbodyConstraints.FreezeRotation;
             go.AddComponent<PlayerInput>();
+            go.AddComponent<KeeperBody>();
             return go.AddComponent<Keeper>();
         }
 

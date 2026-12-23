@@ -26,7 +26,15 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import polars as pl
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from playtest_ai.analysis.mechanics import EventName, parse_rules, rule_checks
 from playtest_ai.config import REPO_ROOT, data_dir, runs_dir
@@ -39,6 +47,8 @@ GOAL_DONE, GOAL_DROPPED = "goal_done", "goal_dropped"  # logged by the bots (Goa
 _SCENE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_ .-]{0,63}")
 
 ObjectName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_ .()-]{0,63}\*?$")]
+
+_OBJECT: TypeAdapter[str] = TypeAdapter(ObjectName)
 
 
 class Step(BaseModel):
@@ -58,11 +68,31 @@ class Goal(BaseModel):
     steps: list[Step] = Field(min_length=1, max_length=8)
 
 
+class Place(BaseModel):
+    """A part of the level with a name. Unity logs "entered:<name>" when a bot comes in, so rules
+    can use it without any code in the game. Either a circle around objects, or a room: the
+    rectangle between its walls. For a room the circle is wrong: a bot in a corner is not in it."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,48}$")
+    around: ObjectName | None = None
+    radius: float = Field(default=3.0, gt=0, le=100)
+    between: list[ObjectName] | None = Field(default=None, min_length=2, max_length=8)
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> Place:
+        if (self.around is None) == (self.between is None):
+            raise ValueError("a place needs 'around' or 'between', not both")
+        return self
+
+
 class Knowledge(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scene: str
     goals: list[Goal] = Field(default_factory=list, max_length=32)
     rules: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    places: list[Place] = Field(default_factory=list, max_length=32)
+    avoid: list[ObjectName] = Field(default_factory=list, max_length=16)  # lava, spikes
     notes: str = Field(default="", max_length=4000)
     sources: dict[str, str] = Field(default_factory=dict)  # project-relative path -> sha256
     saved_at: float = 0.0  # Unix time; runs before it say nothing about this version
@@ -115,6 +145,8 @@ def save(
     rules: list[dict[str, Any]],
     sources: list[str],
     notes: str = "",
+    places: list[dict[str, Any]] | None = None,
+    avoid: list[str] | None = None,
 ) -> Knowledge:
     if not sources:
         raise ValueError("sources: list the scripts you read (Assets/...), to notice changes")
@@ -124,6 +156,8 @@ def save(
             goals=goals,
             rules=rules,
             notes=notes,
+            places=places or [],
+            avoid=avoid or [],
             sources=_hashes(sources, scene_key(scene)),
             saved_at=datetime.now(timezone.utc).timestamp(),
         )
@@ -200,6 +234,35 @@ def progress(known: Knowledge) -> dict[str, Any]:
         "untested_goals": [g.name for g in known.goals if not done[g.name]],
         "untested_rules": [r.name for r in rules if r.name not in ever],
     }
+
+
+def pick_goals(
+    known: Knowledge | None, wanted: list[str | dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """The goals of one run: all saved ones, or what the agent asked for: names of saved goals
+    and new ones written out in full."""
+    saved = {g["name"]: g for g in goals_for_run(known)} if known else {}
+    if wanted is None:
+        return list(saved.values())
+    if not 1 <= len(wanted) <= 32:
+        raise ValueError("goals must be a list of 1..32 goals")
+    out = {}
+    for w in wanted:
+        if isinstance(w, str):
+            if w not in saved:
+                raise ValueError(f"no saved goal {w!r}; saved: {sorted(saved) or 'none'}")
+            out[w] = saved[w]
+        else:
+            try:
+                goal = Goal.model_validate(w)
+            except ValidationError as exc:
+                raise ValueError(f"invalid goal: {exc.errors(include_url=False)}") from exc
+            out[goal.name] = {**goal.model_dump(), "weight": 1.0}
+    return list(out.values())
+
+
+def check_object(kind: str) -> str:
+    return _OBJECT.validate_python(kind)
 
 
 def goals_for_run(known: Knowledge) -> list[dict[str, Any]]:

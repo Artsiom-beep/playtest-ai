@@ -309,3 +309,53 @@ def test_a_teleport_reported_by_the_game_is_not_a_physics_anomaly() -> None:
     jump = _events([(1.95, "b", "teleport", None, None)])
     assert motion_features(_frames(path), _no_events())["implied_speed"].max() > 100
     assert motion_features(_frames(path), jump)["implied_speed"].max() < 6
+
+
+VAULT_RULE = {
+    "type": "needs",
+    "name": "the vault is shut without its brazier",
+    "event": "entered:vault",
+    "needs": "brazier_lit",
+    "undone_by": "brazier_out",
+    "subject": "Brazier_NE",
+}
+
+
+def test_a_way_round_a_locked_place_is_found() -> None:
+    ev = _events(
+        [
+            (1.0, "a", "brazier_lit", "Brazier_NW", None),  # the wrong one
+            (2.0, "a", "entered:vault", "vault", None),  # bypass
+            (5.0, "a", "brazier_lit", "Brazier_NE", None),
+            (6.0, "b", "entered:vault", "vault", None),  # fine
+            (50.0, "world", "brazier_out", "Brazier_NE", None),
+            (51.0, "b", "entered:vault", "vault", None),  # the gate is still closing
+            (60.0, "b", "entered:vault", "vault", None),  # bypass
+        ]
+    )
+    frames = _frames([(0.0, 1.0, 0.0)] * 700, "a")
+    rules = parse_rules([VAULT_RULE])
+    (finding,) = check_rules(frames, ev, rules)
+    assert finding.occurrences == 2
+    assert rule_checks(frames, ev, rules)[0]["checked"] == 4
+    # One bypass is enough: unlike a race between two bots, a way in is a way in.
+    assert check_rules(frames, ev.filter(pl.col("t") < 55), rules)[0].occurrences == 1
+
+
+def test_needs_can_ask_for_the_same_bot() -> None:
+    rule = {
+        "type": "needs",
+        "name": "own key",
+        "event": "entered:room",
+        "needs": "key_picked",
+        "same_bot": True,
+    }
+    ev = _events(
+        [
+            (1.0, "a", "key_picked", "Key", 1),
+            (2.0, "a", "entered:room", "room", None),
+            (3.0, "b", "entered:room", "room", None),
+        ]
+    )
+    (finding,) = check_rules(_frames([(0.0, 1.0, 0.0)] * 50, "b"), ev, parse_rules([rule]))
+    assert finding.bot_ids == ["b"]
