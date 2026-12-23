@@ -101,6 +101,16 @@ UNITY_DYNAMIC_BOX = (
 )
 
 
+UNITY_TILTED_BOX = (
+    '{"type":"visible_box","name":"Rail","min":[13.9,0.1,1.4],"max":[14.2,2.9,11],"tilted":true}'
+)
+
+
+def test_parses_unity_tilted_box() -> None:
+    assert parse_line(UNITY_TILTED_BOX).tilted is True
+    assert parse_line(UNITY_VISIBLE_BOX).tilted is False
+
+
 def test_parses_unity_game_event_and_dynamic_box(tmp_path) -> None:
     from playtest_ai.telemetry.loader import load_run
 

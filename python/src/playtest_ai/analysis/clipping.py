@@ -41,7 +41,8 @@ def find_wall_clips(
     min_occurrences: int = 1,
 ) -> list[Finding]:
     """Moving parts (`dynamic` boxes: doors, pickups) are skipped: walking through an open door
-    is fine. Respawns and teleports are not movement. One finding per wall.
+    is fine. So are `tilted` objects, whose box is mostly empty.
+    Respawns and teleports are not movement. One finding per wall.
 
     `min_occurrences` is 1: a step that goes in through one face of a wall and out through the
     opposite one is strong evidence on its own. Over 155 stored runs (arena, courtyard, NPC,
@@ -50,7 +51,8 @@ def find_wall_clips(
     walls = [
         b
         for b in visible_boxes
-        if not b.dynamic and max(b.max[0] - b.min[0], b.max[2] - b.min[2]) >= MIN_WALL_M
+        if not (b.dynamic or b.tilted)
+        and max(b.max[0] - b.min[0], b.max[2] - b.min[2]) >= MIN_WALL_M
     ]
     if frames.is_empty() or not walls:
         return []

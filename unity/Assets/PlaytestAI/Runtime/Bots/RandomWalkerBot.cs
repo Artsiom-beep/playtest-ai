@@ -44,6 +44,8 @@ namespace PlaytestAI.Bots
         /// <summary>Shared by the goal bots of a run (see <see cref="GoalPlan"/>).</summary>
         public System.Collections.Generic.Dictionary<Transform, int> goalVisits =
             new System.Collections.Generic.Dictionary<Transform, int>();
+        /// <summary>Optional: the part of the level this run is about; goals stay there.</summary>
+        public System.Func<Vector3, bool> goalsNear;
         const float DetourSeconds = 2.5f;
 
         /// <summary>Optional: walk around walls along a route instead of straight at the target.</summary>
@@ -55,7 +57,12 @@ namespace PlaytestAI.Bots
         readonly System.Collections.Generic.List<Vector3> _route = new System.Collections.Generic.List<Vector3>();
         int _corner;
         float _routeAt = float.NegativeInfinity;
-        Vector3 _routeTo;
+        Vector3 _routeTo, _cornerFrom; // where the leg to the current corner began
+        // Pushing at something makes some players tremble: they have speed but get nowhere. Only
+        // for bots without goals: those with one keep trying (hopping at a crate is how they get up).
+        const float NowhereSeconds = 2f, NowhereMetres = 0.75f;
+        Vector3 _progressAt;
+        float _progressSince;
         Vector3? _via;
         const float ClimbSeconds = 8f, LeapSeconds = 4f;
         bool _climb; // the detour leads up on something
@@ -91,7 +98,7 @@ namespace PlaytestAI.Bots
         {
             // Seed is assigned by PlaytestSession after Instantiate, so create the RNG here.
             _rng = new System.Random(seed != 0 ? seed : GetInstanceID());
-            if (goals != null && goals.Count > 0) _plan = new GoalPlan(goals, _rng, gameObject, goalVisits);
+            if (goals != null && goals.Count > 0) _plan = new GoalPlan(goals, _rng, gameObject, goalVisits, goalsNear);
             OnRespawned();
         }
 
@@ -221,6 +228,7 @@ namespace PlaytestAI.Bots
                 _routeAt = Time.time;
                 _routeTo = _target;
                 _corner = 0;
+                _cornerFrom = pos;
                 _route.Clear();
                 var feet = Feet(pos);
                 if (_via.HasValue && !routes.Find(feet, _via.Value, _route)) _via = null; // no way there
@@ -230,8 +238,16 @@ namespace PlaytestAI.Bots
                     routes.Find(feet, _target, _route);
                 }
             }
-            while (_corner < _route.Count && Flat(_route[_corner] - pos).magnitude < 0.3f) _corner++;
+            while (_corner < _route.Count && Passed(_route[_corner], pos)) _cornerFrom = _route[_corner++];
             return _corner < _route.Count ? _route[_corner] : _via ?? _target;
+        }
+
+        /// <summary>At the corner, or already past it: a fast player with inertia overshoots, and
+        /// one that has to come within 30 cm circles around the corner forever.</summary>
+        bool Passed(Vector3 corner, Vector3 pos)
+        {
+            var left = Flat(corner - pos);
+            return left.magnitude < 0.3f || (left.magnitude < 1.5f && Vector3.Dot(left, Flat(corner - _cornerFrom)) < 0f);
         }
 
         void Update()
@@ -256,6 +272,7 @@ namespace PlaytestAI.Bots
                 if (_plan.Tick(pos, () => _motor.Interact()))
                 {
                     _blockedFor = 0f;
+                    _progressSince = Time.time;
                     _motor.SetInput(Vector2.zero, false);
                     return;
                 }
@@ -298,8 +315,14 @@ namespace PlaytestAI.Bots
             if (_motor.canDash && (_blockedFor > jumpWhenBlockedAfter ||
                                    _rng.NextDouble() < dashChancePerSecond * Time.deltaTime))
                 _motor.Dash(new Vector3(to.x, 0f, to.z)); // blocked: players try to dash past it
-            if (_blockedFor > retargetWhenBlockedAfter)
+            if (_plan != null || Flat(pos - _progressAt).magnitude > NowhereMetres)
             {
+                _progressAt = pos;
+                _progressSince = Time.time;
+            }
+            if (_blockedFor > retargetWhenBlockedAfter || Time.time - _progressSince > NowhereSeconds)
+            {
+                _progressSince = Time.time;
                 // A player at a closed door tries to open it before turning away.
                 if (useInteractables) _motor.Interact();
                 PickTarget(blockedDirection: new Vector3(to.x, 0f, to.z));

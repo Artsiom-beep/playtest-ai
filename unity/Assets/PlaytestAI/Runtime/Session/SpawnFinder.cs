@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using PlaytestAI.BugInjection;
 using UnityEngine;
@@ -27,13 +28,18 @@ namespace PlaytestAI.Session
         /// <param name="forSpawns">True for spawn spots: never inside a bug, never in a closed room.
         /// False for walk targets: bots must not know where the bugs are, or they would never walk
         /// into them, and a room behind a shut door is worth heading for (the door may open).</param>
-        public static List<Vector3> Walkable(PlayArea.Info area, bool forSpawns = true)
+        /// <param name="near">Optional: the region with the most points there instead of the largest
+        /// one (a second island, when the agent wants just that one tested).</param>
+        /// <param name="others">Optional: gets every other region that is large enough to be a part
+        /// of the level.</param>
+        public static List<Vector3> Walkable(PlayArea.Info area, bool forSpawns = true,
+            Func<Vector3, bool> near = null, List<List<Vector3>> others = null)
         {
             Physics.SyncTransforms();
             var nx = Mathf.Max(1, Mathf.FloorToInt((area.Max.x - area.Min.x) / Step));
             var nz = Mathf.Max(1, Mathf.FloorToInt((area.Max.y - area.Min.y) / Step));
             var grid = new Vector3?[nx, nz];
-            var bugs = forSpawns ? Object.FindObjectsByType<PlantedBug>(FindObjectsSortMode.None) : new PlantedBug[0];
+            var bugs = forSpawns ? UnityEngine.Object.FindObjectsByType<PlantedBug>(FindObjectsSortMode.None) : new PlantedBug[0];
             for (var ix = 0; ix < nx; ix++)
             for (var iz = 0; iz < nz; iz++)
             {
@@ -41,8 +47,17 @@ namespace PlaytestAI.Session
                 var z = area.Min.y + Step * (iz + 0.5f);
                 grid[ix, iz] = Probe(new Vector3(x, area.TopY + 2f, z), area, bugs);
             }
-            return LargestRegion(grid, nx, nz, wallsSeparate: forSpawns);
+            return BestRegion(grid, nx, nz, forSpawns, near, others);
         }
+
+        /// <summary>A spawn moved by a random offset, unless something stands there: a bot that
+        /// started inside a torch pillar could not move, and came back there after each respawn.</summary>
+        public static Vector3 Jitter(Vector3 spawn, Vector3 offset) =>
+            Fits(spawn + offset + Vector3.down) ? spawn + offset : spawn;
+
+        /// <summary>Room for a bot (2 m tall, radius 0.45) standing here.</summary>
+        static bool Fits(Vector3 feet) => !Physics.CheckCapsule(feet + Vector3.up * (CapsuleRadius + 0.05f),
+            feet + Vector3.up * (2f - CapsuleRadius), CapsuleRadius, ~0, QueryTriggerInteraction.Ignore);
 
         static Vector3? Probe(Vector3 from, PlayArea.Info area, PlantedBug[] bugs)
         {
@@ -50,10 +65,7 @@ namespace PlaytestAI.Session
                 return null;
             if (hit.normal.y < 0.9f) return null; // slope or wall edge
             var feet = hit.point;
-            // The capsule (radius 0.45, 2 m tall) must fit: not under a platform, not in a wall.
-            if (Physics.CheckCapsule(feet + Vector3.up * (CapsuleRadius + 0.05f), feet + Vector3.up * (2f - CapsuleRadius),
-                    CapsuleRadius, ~0, QueryTriggerInteraction.Ignore))
-                return null;
+            if (!Fits(feet)) return null; // under a platform, in a wall
             foreach (var b in bugs)
             {
                 var d = new Vector2(feet.x - b.transform.position.x, feet.z - b.transform.position.z);
@@ -62,8 +74,13 @@ namespace PlaytestAI.Session
             return feet + Vector3.up; // capsule centre
         }
 
-        static List<Vector3> LargestRegion(Vector3?[,] grid, int nx, int nz, bool wallsSeparate)
+        /// <summary>So many points (4 m2 each) are a part of the level, not a roof or a rock.</summary>
+        const int MinPart = 50;
+
+        static List<Vector3> BestRegion(Vector3?[,] grid, int nx, int nz, bool wallsSeparate,
+            Func<Vector3, bool> near, List<List<Vector3>> others)
         {
+            var bestScore = 0;
             var seen = new bool[nx, nz];
             var best = new List<Vector3>();
             var queue = new Queue<Vector2Int>();
@@ -90,7 +107,16 @@ namespace PlaytestAI.Session
                         queue.Enqueue(n);
                     }
                 }
-                if (region.Count > best.Count) best = region;
+                var score = 0;
+                foreach (var p in region) if (near == null || near(p)) score++;
+                var loser = region;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    loser = best;
+                    best = region;
+                }
+                if (loser.Count >= MinPart) others?.Add(loser);
             }
             best.Sort((a, b) => a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x));
             return best;

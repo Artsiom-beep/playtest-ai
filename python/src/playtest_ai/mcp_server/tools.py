@@ -89,6 +89,13 @@ def _game_errors(run: RunData) -> list[dict[str, Any]]:
     )
 
 
+def _warnings(run: RunData) -> list[str]:
+    """What the run could not do as asked, or left out: only Unity knows, the agent has to."""
+    if run.events.is_empty() or "subject" not in run.events.columns:
+        return []
+    return run.events.filter(pl.col("name") == "setup_problem")["subject"].drop_nulls().to_list()
+
+
 def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     run, findings, bugs, visual = _analyse(run_path(_check_run_id(run_id)), include_anomalies)
     result: dict[str, Any] = {
@@ -101,10 +108,16 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
         # Errors and exceptions of the game's own scripts while the bots played.
         "game_errors": _game_errors(run),
     }
+    if warnings := _warnings(run):
+        result["warnings"] = warnings
     if known := knowledge.load(run.meta.scene) if run.meta.scene else None:
         checks = rule_checks(run.frames, run.events, parse_rules(known.rules))
         # A rule no bot tested is unproven, not passed.
         result["untested_rules"] = [c["rule"] for c in checks if not c["checked"]]
+        seen = set(run.events["name"].to_list()) if not run.events.is_empty() else set()
+        # Never happened: nobody got there, or it is broken.
+        if silent := knowledge.silent_events(known, seen):
+            result["events_not_seen"] = silent
         if stale := knowledge.stale_files(known):
             result["knowledge_stale"] = stale
     if bugs:

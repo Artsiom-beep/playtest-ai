@@ -53,9 +53,24 @@ def _blocked_twice(x: float, z: float, bot_id: str = "b") -> pl.DataFrame:
 
 
 def test_trapped_when_cannot_leave_small_area() -> None:
-    rows = [(i / 10, 5.0 + 0.3 * (i % 3), -2.0, 5.0, True, 1.0) for i in range(100)]
-    (f,) = find_trapped(_frames(rows))
+    (f,) = find_trapped(_in_a_nook(13.0, "a"))
     assert f.kind == "stuck"
+
+
+def _in_a_nook(seconds: float, bot_id: str) -> pl.DataFrame:
+    n = int(seconds * 10)
+    rows = [(i / 10, 5.0 + 0.3 * (i % 3), 1.0, 5.0, True, 1.0) for i in range(n)]
+    rows += [((n + i) / 10, 5.0 + 0.6 * i, 1.0, 5.0, True, 1.0) for i in range(30)]  # walks off
+    return _frames(rows, bot_id)
+
+
+def test_one_bot_that_took_a_while_to_get_out_is_not_a_trap() -> None:
+    # On a stranger's game most "stuck" findings were one bot in a nook that then walked off.
+    assert find_trapped(_in_a_nook(10.0, "a")) == []
+    # Two bots at the same place are more than bad luck.
+    (f,) = find_trapped(pl.concat([_in_a_nook(10.0, "a"), _in_a_nook(10.0, "b")]))
+    assert f.bot_ids == ["a", "b"]
+    assert find_trapped(pl.concat([_in_a_nook(7.0, "a"), _in_a_nook(7.0, "b")])) == []
 
 
 def test_short_block_is_not_trapped() -> None:

@@ -82,6 +82,10 @@ namespace PlaytestAI.Tests
             Assert.AreEqual(
                 "{\"type\":\"visible_box\",\"name\":\"Door_A\",\"min\":[-1,0,-0.1],\"max\":[1,3,0.1],\"dynamic\":true}",
                 TelemetryJson.VisibleBox("Door_A", new Vector3(-1f, 0f, -0.1f), new Vector3(1f, 3f, 0.1f), true));
+            // Same string as UNITY_TILTED_BOX.
+            Assert.AreEqual(
+                "{\"type\":\"visible_box\",\"name\":\"Rail\",\"min\":[13.9,0.1,1.4],\"max\":[14.2,2.9,11],\"tilted\":true}",
+                TelemetryJson.VisibleBox("Rail", new Vector3(13.9f, 0.1f, 1.4f), new Vector3(14.2f, 2.9f, 11f), tilted: true));
             // No subject and no value: the plain event, as before.
             Assert.AreEqual(TelemetryJson.Event(1f, "b", "jump"), TelemetryJson.Event(1f, "b", "jump", null, null));
         }

@@ -33,11 +33,12 @@ namespace PlaytestAI.Telemetry
         }
 
         /// <summary>Axis-aligned bounds of something the player can see (a Renderer).</summary>
-        public static string VisibleBox(string name, Vector3 min, Vector3 max, bool dynamic = false)
+        public static string VisibleBox(string name, Vector3 min, Vector3 max, bool dynamic = false, bool tilted = false)
         {
             // "dynamic": a moving part (a door); the field is left out for the usual static box.
             return "{\"type\":\"visible_box\",\"name\":" + Str(name) + ",\"min\":" + Vec(min) +
-                   ",\"max\":" + Vec(max) + (dynamic ? ",\"dynamic\":true" : "") + "}";
+                   ",\"max\":" + Vec(max) + (dynamic ? ",\"dynamic\":true" : "") +
+                   (tilted ? ",\"tilted\":true" : "") + "}";
         }
 
         public static string Frame(float t, string botId, Vector3 pos, Vector3 vel, bool grounded,

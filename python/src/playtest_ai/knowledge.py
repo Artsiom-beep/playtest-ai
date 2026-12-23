@@ -204,6 +204,21 @@ def stale_files(known: Knowledge) -> list[str]:
     )
 
 
+_EVENT_LOG = re.compile(r'PlaytestEvents\s*\.\s*Log\s*\([^;"]*"([A-Za-z0-9_]+)"')
+
+
+def silent_events(known: Knowledge, seen: set[str]) -> list[str]:
+    """Events the game's scripts would log that did not happen in a run: a mechanic nobody
+    reached, or one that does not work. (In one game a bog should throw the player out; its
+    event was wired up, never came, and nothing said so.)"""
+    names: set[str] = set()
+    for source in known.sources:
+        path = project_dir() / source
+        if path.suffix == ".cs" and path.is_file():
+            names.update(_EVENT_LOG.findall(path.read_text(encoding="utf-8", errors="replace")))
+    return sorted(names - seen)
+
+
 def progress(known: Knowledge) -> dict[str, Any]:
     """What the runs since the knowledge was saved have tested."""
     done: Counter[str] = Counter()

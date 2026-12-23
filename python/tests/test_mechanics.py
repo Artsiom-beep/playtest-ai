@@ -175,6 +175,16 @@ def test_respawn_and_moving_doors_are_not_clips() -> None:
     assert find_wall_clips(frames, _no_events(), [door]) == []
 
 
+def test_a_tilted_objects_box_is_not_its_shape() -> None:
+    # In a stranger's game a ramp has rails 0.3 m high. It is tilted by 14 degrees, so a rail's
+    # axis-aligned box is 2.8 m high, and bots stepping over the rail were 11 "clips".
+    rail = VisibleBox(name="Rail", min=(13.9, 0.1, 1.4), max=(14.2, 2.9, 11.0), tilted=True)
+    walk = [(12.6 + 0.6 * k, 1.8, 6.6) for k in range(5)]
+    assert find_wall_clips(_frames(walk, "a"), _no_events(), [rail]) == []
+    upright = rail.model_copy(update={"tilted": False})
+    assert len(find_wall_clips(_frames(walk, "a"), _no_events(), [upright])) == 1
+
+
 def test_cutting_the_corner_of_a_rotated_objects_box_is_not_a_clip() -> None:
     # A tilted ramp's axis-aligned box has empty corners. Bots on the arena walked across the
     # corner of the Ramp's box: in through one face, out through the side face.

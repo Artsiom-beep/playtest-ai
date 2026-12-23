@@ -121,16 +121,17 @@ namespace PlaytestAI.Tests
             _made.Add(session);
             var recorder = session.AddComponent<TelemetryRecorder>();
             var run = crate ? "playmode_bypass" : "playmode_no_bypass";
-            recorder.Begin(run, 4, Area);
+            const int count = 14; // 4 bots got in 0 to 3 times, depending on luck
+            recorder.Begin(run, count, Area);
             _routes.Build(Area, null);
             var goal = new PlaytestGoal { name = "altar" };
             goal.steps.Add(new GoalStep { go_to = "Altar" });
             var bots = new List<BotBody>();
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < count; i++)
             {
                 var bot = new GameObject("bot_" + i);
                 _made.Add(bot);
-                bot.transform.position = new Vector3(-7f + 4f * i, 1.1f, -7f);
+                bot.transform.position = new Vector3(-8f + 16f * i / (count - 1), 1.1f, -7f);
                 bot.AddComponent<Rigidbody>();
                 bot.AddComponent<CapsuleCollider>().height = 2f;
                 bots.Add(bot.AddComponent<BotMotor>());
@@ -270,6 +271,69 @@ namespace PlaytestAI.Tests
                 errors.Dispose();
                 Time.timeScale = 1f;
             }
+        }
+
+        /// <summary>Fast and heavy: it cannot stop at a corner of the route (the player of a
+        /// stranger's game, 6.9 m/s; bots circled around such corners until they gave up).</summary>
+        class SlidingHero : MonoBehaviour
+        {
+            public Vector3 move;
+            Vector3 _velocity;
+
+            void Update()
+            {
+                _velocity = Vector3.MoveTowards(_velocity, move * 7f, 14f * Time.deltaTime);
+                GetComponent<CharacterController>().Move((_velocity + Vector3.down) * Time.deltaTime);
+            }
+        }
+
+        class SlidingBody : PlayerBody
+        {
+            protected override void Drive(Vector3 direction, bool jump) => GetComponent<SlidingHero>().move = direction;
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator AFastPlayer_DoesNotCircleAroundCorners()
+        {
+            // A zigzag: every way north has three corners.
+            Box("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            Box("WallA", new Vector3(-2f, 2f, -3f), new Vector3(16f, 4f, 0.5f));
+            Box("WallB", new Vector3(2f, 2f, 3f), new Vector3(16f, 4f, 0.5f));
+            Box("Altar", new Vector3(7f, 0.5f, 7f), Vector3.one);
+            var hero = new GameObject("Hero");
+            _made.Add(hero);
+            hero.AddComponent<CharacterController>().center = Vector3.up;
+            hero.AddComponent<SlidingHero>();
+            var template = hero.AddComponent<SlidingBody>();
+            hero.SetActive(false);
+            var session = new GameObject("Recorder");
+            _made.Add(session);
+            var recorder = session.AddComponent<TelemetryRecorder>();
+            recorder.Begin("playmode_corners", 6, Area);
+            _routes.Build(Area, null);
+            var goal = new PlaytestGoal { name = "altar" };
+            goal.steps.Add(new GoalStep { go_to = "Altar" });
+            var bodies = new List<BotBody>();
+            for (var i = 0; i < 6; i++)
+            {
+                var body = PlayerBody.Copy(template, new Vector3(-7f + 2.5f * i, 1.1f, -7f), "bot_" + i);
+                _made.Add(body.gameObject);
+                bodies.Add(body);
+                var walker = body.gameObject.AddComponent<RandomWalkerBot>();
+                walker.seed = i + 1;
+                walker.routes = _routes;
+                walker.sideRouteChance = 0f;
+                walker.goals = new[] { goal };
+                walker.arena = new Bounds(Vector3.zero, new Vector3(18f, 10f, 18f));
+            }
+            BotBody.IgnoreEachOther(bodies);
+            Time.timeScale = 5f;
+            yield return new WaitForSeconds(90f);
+            Time.timeScale = 1f;
+            recorder.End();
+            var lines = File.ReadAllLines(Path.Combine(PlaytestPaths.RunsDir, "playmode_corners", "telemetry.jsonl"));
+            Assert.AreEqual(0, lines.Count(l => l.Contains("\"gave_up\"")), "gave up");
+            Assert.That(lines.Count(l => l.Contains("\"goal_done\"")), Is.GreaterThanOrEqualTo(12));
         }
     }
 }

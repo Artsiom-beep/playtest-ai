@@ -53,6 +53,9 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     keys; see check_rules) and, for runs with screenshots, visual bugs (missing
     material, holes in rendering, stretched textures) located from the screenshots.
     `game_errors` lists errors and exceptions of the game's own scripts during the run.
+    `warnings`: what the run could not do as asked, or a part of the level no bot started in.
+    `untested_rules`, `events_not_seen` (needs saved knowledge): mechanics nobody reached, or
+    that do not work. Check them before saying that something is fine.
 
     If the level has planted (known) bugs, also returns recall/precision against them.
     """

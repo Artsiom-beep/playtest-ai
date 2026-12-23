@@ -47,6 +47,7 @@ namespace PlaytestAI.Bots
         readonly System.Random _rng;
         readonly GameObject _bot;
         readonly Dictionary<Transform, int> _visits;
+        readonly Func<Vector3, bool> _near;
         int _restarts;
         bool _eventSeen;
         PlaytestGoal _goal;
@@ -58,10 +59,13 @@ namespace PlaytestAI.Bots
 
         /// <param name="visits">Shared by all bots of a run: how often each object was somebody's
         /// last step, so the bots divide the objects among themselves.</param>
+        /// <param name="near">Optional: the part of the level this run is about. Objects there come
+        /// first; others are used only when it has none of the kind.</param>
         public GoalPlan(IReadOnlyList<PlaytestGoal> goals, System.Random rng, GameObject bot,
-            Dictionary<Transform, int> visits)
+            Dictionary<Transform, int> visits, Func<Vector3, bool> near = null)
         {
             _visits = visits;
+            _near = near;
             PlaytestEvents.Logged += OnEvent;
             _goals = goals;
             _rng = rng;
@@ -155,6 +159,7 @@ namespace PlaytestAI.Bots
             _arrivedAt = -1f;
             _eventSeen = false;
             var found = Find(_goal.steps[step].go_to);
+            if (_near != null && found.Exists(t => _near(t.position))) found.RemoveAll(t => !_near(t.position));
             if (found.Count == 0)
             {
                 Drop();

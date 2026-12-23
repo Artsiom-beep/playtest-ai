@@ -9,7 +9,7 @@ When a run ends, Unity also writes `run_complete.json` (`run_id`, `frames`, `dur
 |---|---|---|
 | `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y`, `play_area` [min x, min z, max x, max z] (optional), `bots_collide` (written only when `false`: bots pass through each other) |
 | `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`, `perf_hotspot`; visual: `missing_material`, `render_hole`, `stretched_texture`; mechanics: `broken_trigger`, `item_not_consumed`, `wall_clip`), `center` [x,y,z], `radius` |
-| `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots; `dynamic: true` (optional) for parts that move or come and go, such as doors and pickups (`IDynamicPart`, or anything with a Rigidbody or Animator): their box is where they were at the start |
+| `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots; `dynamic: true` (optional) for parts that move or come and go, such as doors and pickups (`IDynamicPart`, or anything with a Rigidbody or Animator): their box is where they were at the start; `tilted: true` (optional) for objects leaning by more than 5°, whose box is much bigger than they are |
 | `frame` | every tick, per bot | `t` (game seconds since start), `bot_id`, `pos` [x,y,z] (capsule centre), `vel` [x,y,z], `grounded`, `input` [move_x, move_z, jump], `fps` (real, unscaled) |
 | `event` | on occurrence | `t`, `bot_id`, `name` (`jump`, `launched`, `fell_out_of_world`, `gave_up`, `respawn`, `teleport`, `dash`, …), `data` (optional): game events from `PlaytestEvents.Log` carry `subject` (which object, e.g. `Door_B`) and `value` (a number after the event, e.g. the key count); `bot_id` is `world` for events no character caused |
 
@@ -65,6 +65,7 @@ it moves, 15° down, 70° FOV). One line per shot, `"type":"shot"`:
 ```
 
 ## Changelog
+- **v2, additive**: `visible_box.tilted`; world event `setup_problem` (subject = what the run could not do as asked, or a part of the level without bots).
 - **v2, additive**: `event.data` `subject`/`value` for game events; `visible_box.dynamic`; mechanics planted kinds.
 - **v2, additive**: visual planted bug kinds; `shots.jsonl`; `meta.play_area` (old runs stay valid).
 - **v2**: `visible_box` records; planted kind `stuck_corner` → `stuck_trap`; `run_complete.json`.

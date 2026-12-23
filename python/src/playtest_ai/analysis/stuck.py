@@ -62,10 +62,34 @@ def _intervals(flagged: np.ndarray) -> list[tuple[int, int]]:
 def find_trapped(
     frames: pl.DataFrame,
     radius: float = 2.5,
-    min_duration_s: float = 6.0,
+    min_duration_s: float = 12.0,
+    shared_duration_s: float = 9.0,
     min_input: float = 0.5,
 ) -> list[Finding]:
-    """Bot stayed within `radius` (XZ) for `min_duration_s` while trying to move."""
+    """Bots stayed within `radius` (XZ) while trying to move: one for `min_duration_s`, or two
+    of them at the same place for `shared_duration_s` each.
+
+    Shorter is just clumsy: at 6 s (the first version) 162 of 187 findings in 55 stored runs
+    were bots that needed a while to get out of a corner and then walked on. With these limits
+    25 are left, and all 25 planted traps are still found."""
+    alone = _trapped_hits(frames, radius, min_duration_s, min_input)
+    findings = _cluster_trapped(alone)
+    for f in _cluster_trapped(_trapped_hits(frames, radius, shared_duration_s, min_input)):
+        far = all(np.hypot(f.position[0] - g[0], f.position[2] - g[2]) > 3.0 for g in alone)
+        if len(f.bot_ids) >= 2 and far:
+            findings.append(f)
+    return findings
+
+
+def _cluster_trapped(hits: list[Hit]) -> list[Finding]:
+    return cluster_points(
+        "stuck", hits, eps=3.0, details="Bot could not leave a small area while trying to move."
+    )
+
+
+def _trapped_hits(
+    frames: pl.DataFrame, radius: float, min_duration_s: float, min_input: float
+) -> list[Hit]:
     hits: list[Hit] = []
     for bot_id, t, pos, inp, _ in _per_bot(frames):
         xz = pos[:, [0, 2]]
@@ -82,9 +106,7 @@ def find_trapped(
         for a, _b in _intervals(flagged):
             x, y, z = pos[a]
             hits.append((float(x), float(y), float(z), float(t[a]), bot_id))
-    return cluster_points(
-        "stuck", hits, eps=3.0, details="Bot could not leave a small area while trying to move."
-    )
+    return hits
 
 
 def _pushing_hits(

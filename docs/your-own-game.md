@@ -151,6 +151,20 @@ Bots do not have to play the whole game. The agent picks the part and the mechan
 | `around="Vault_Gate", around_m=12` | start and wander only near these objects |
 | `goal_share=1.0` | every bot does the goals, nobody wanders |
 
+A level can have parts that no floor connects: islands, a second planet. Bots start on the largest
+one, and `find_bugs` lists the others under `warnings`; test each with `around` an object there. If
+the game normally takes the player there (a flight), your `PlayerBody` can set up what the player
+would have by then; log that as an event, so that nobody mistakes it for the game's own doing.
+
+### What did not happen
+
+`untested_rules` are rules no bot tested. `events_not_seen` are events your scripts would log that
+never came in this run: a mechanic nobody reached, or one that does not work. So hook up every
+promise, hazards too, and list those scripts in `sources`.
+
+It is worth logging how far away the player was when using something, with a `value_range` rule. In
+one game this showed that objects could be used from any distance, even from another planet.
+
 ### Errors of the game itself
 
 `find_bugs` returns `game_errors`: exceptions and errors your scripts logged while the bots played,

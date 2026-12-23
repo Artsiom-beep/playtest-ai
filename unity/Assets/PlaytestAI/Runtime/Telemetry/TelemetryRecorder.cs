@@ -69,9 +69,19 @@ namespace PlaytestAI.Telemetry
             foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
                 if (!r.enabled || r.GetComponentInParent<ITelemetrySource>() != null) continue;
-                _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max, IsMoving(r)));
+                _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max, IsMoving(r), IsTilted(r)));
             }
             Debug.Log($"[PlaytestAI] Recording run '{runId}' to {dir}");
+        }
+
+        /// <summary>Leaning by more than a few degrees: its world box says little about its shape.</summary>
+        public static bool IsTilted(Renderer r)
+        {
+            // Any axis may be the upright one (models are often imported lying down).
+            var up = 0f;
+            foreach (var axis in new[] { r.transform.up, r.transform.right, r.transform.forward })
+                up = Mathf.Max(up, Mathf.Abs(axis.y));
+            return up < 0.996f; // cos 5 degrees
         }
 
         /// <summary>Marked by the game, or something physics or an animation moves (a ferry, a crate).</summary>

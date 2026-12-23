@@ -164,6 +164,8 @@ namespace PlaytestAI.Session
                 yield return SetSpeed(Request.time_scale);
                 recorder.Begin(Request.run_id, isNpc ? Request.bots * 2 : Request.bots, Area,
                     botsCollide: isNpc);
+                foreach (var p in _problems)
+                    recorder.LogEvent(PlaytestEvents.World, "setup_problem", p, null);
                 if (Request.screenshots)
                 {
                     shots = GetComponent<ShotCapture>();
@@ -180,7 +182,8 @@ namespace PlaytestAI.Session
                 // the exact same run for every seed, and a 5-seed benchmark was really 1 sample.
                 var spawn = SpawnPoint(i);
                 if (!Request.training)
-                    spawn += new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f, UnityEngine.Random.Range(-1f, 1f));
+                    spawn = SpawnFinder.Jitter(spawn, new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f,
+                        UnityEngine.Random.Range(-1f, 1f)));
                 var botPrefab = mixed && i % 2 == 0 ? explorerBotPrefab : prefab;
                 var bot = SpawnBot(botPrefab, spawn, isNpc ? $"leader_{i:00}" : $"bot_{i:00}", i);
                 bodies.Add(bot.GetComponent<BotBody>());
@@ -242,6 +245,17 @@ namespace PlaytestAI.Session
             _routes.Remove();
         }
 
+        /// <summary>What this run could not do as asked, or leaves out. Goes into the telemetry:
+        /// the agent does not read Unity's log.</summary>
+        readonly List<string> _problems = new List<string>();
+        System.Func<Vector3, bool> _near; // the part of the level this run is about; null = all
+
+        void Problem(string text)
+        {
+            _problems.Add(text);
+            Debug.LogWarning("[PlaytestAI] " + text);
+        }
+
         /// <summary>Keep the starts and walk targets near the objects the agent asked for.</summary>
         void FocusOnPart()
         {
@@ -253,13 +267,22 @@ namespace PlaytestAI.Session
                     if (new Vector2(p.x - c.position.x, p.z - c.position.z).magnitude <= Request.around_m) return true;
                 return false;
             }
+            _problems.Clear(); // about parts of the level this run is not about
             var targets = (_walkTargets ?? SpawnFinder.Walkable(Area, forSpawns: false)).FindAll(Near);
             var starts = SpawnFinder.Walkable(Area).FindAll(Near);
             if (targets.Count == 0 || starts.Count == 0)
             {
-                Debug.LogError($"[PlaytestAI] around '{Request.around}': no walkable floor there, testing everywhere.");
+                // Not on the main part of the level: another island, another planet.
+                targets = SpawnFinder.Walkable(Area, false, Near).FindAll(Near);
+                starts = SpawnFinder.Walkable(Area, true, Near).FindAll(Near);
+            }
+            if (targets.Count == 0 || starts.Count == 0)
+            {
+                Problem($"around '{Request.around}': " + (centres.Count == 0 ? "no such object" : "no walkable floor there") +
+                        ", the bots played the whole level");
                 return;
             }
+            _near = Near;
             _walkTargets = targets;
             LevelGeometry.Shuffle(starts, new System.Random(Request.seed));
             _spawns.Clear();
@@ -288,7 +311,15 @@ namespace PlaytestAI.Session
                 _spawns.AddRange(explicitSpawns);
                 return;
             }
-            _walkTargets = SpawnFinder.Walkable(Area, forSpawns: false);
+            var others = new List<List<Vector3>>();
+            _walkTargets = SpawnFinder.Walkable(Area, forSpawns: false, others: others);
+            foreach (var part in others)
+            {
+                var middle = part[part.Count / 2];
+                Problem($"a separate part of the level near x {middle.x:0}, z {middle.z:0} (about " +
+                        $"{part.Count * SpawnFinder.Step * SpawnFinder.Step:0} m2) is not connected by floor: no bot " +
+                        "starts there; test it with 'around' an object there");
+            }
             var found = SpawnFinder.Walkable(Area);
             LevelGeometry.Shuffle(found, new System.Random(Request.seed));
             _spawns.AddRange(found);
@@ -359,6 +390,7 @@ namespace PlaytestAI.Session
                 {
                     walker.goals = Request.goals;
                     walker.goalVisits = _goalVisits;
+                    walker.goalsNear = _near;
                 }
                 if (_routes.Ready && (hasGoals ? Request.routes >= 1 : Request.routes >= 2 && _wanderers++ % 2 == 1))
                     walker.routes = _routes;

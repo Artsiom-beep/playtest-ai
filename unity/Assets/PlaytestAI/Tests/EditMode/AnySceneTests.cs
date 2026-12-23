@@ -86,6 +86,63 @@ namespace PlaytestAI.Tests
         }
 
         [Test]
+        public void SpawnFinder_FindsTheOtherIsland()
+        {
+            // Two "planets": bots start on the larger one, but the agent may ask for the other.
+            Ground(4, 4, new Vector2(-20f, -20f));
+            for (var i = 0; i < 6; i++) Box("Far_" + i, new Vector3(10f * (i % 3), -0.5f, 200f + 10f * (i / 3)), new Vector3(10f, 1f, 10f));
+            Physics.SyncTransforms();
+            var others = new List<List<Vector3>>();
+            Assert.IsTrue(SpawnFinder.Walkable(PlayArea.Resolve(), others: others).All(p => p.z < 25f));
+            Assert.AreEqual(1, others.Count, "the agent is told about the other part");
+            Assert.IsTrue(others[0].All(p => p.z > 190f));
+            var far = SpawnFinder.Walkable(PlayArea.Resolve(), true, p => p.z > 195f);
+            Assert.That(far.Count, Is.GreaterThan(50));
+            Assert.IsTrue(far.All(p => p.z > 190f));
+            Assert.IsEmpty(SpawnFinder.Walkable(PlayArea.Resolve(), true, p => p.z > 500f));
+        }
+
+        [Test]
+        public void Jitter_NeverEndsInsideSomething()
+        {
+            Ground(1, 1, new Vector2(-5f, -5f));
+            Box("Torch", new Vector3(0.8f, 0.7f, 0f), new Vector3(0.4f, 1.4f, 0.4f));
+            Physics.SyncTransforms();
+            var spawn = new Vector3(0f, 1f, 0f);
+            Assert.AreEqual(spawn, SpawnFinder.Jitter(spawn, new Vector3(0.8f, 0f, 0f)));
+            Assert.AreEqual(new Vector3(-0.8f, 1f, 0f), SpawnFinder.Jitter(spawn, new Vector3(-0.8f, 0f, 0f)));
+        }
+
+        [Test]
+        public void Goals_StayInThePartUnderTest()
+        {
+            Box("Mushroom", new Vector3(0f, 0f, 200f), Vector3.one);
+            var here = Box("Mushroom", new Vector3(3f, 0f, 3f), Vector3.one);
+            var goal = new Bots.PlaytestGoal { name = "bounce" };
+            goal.steps.Add(new Bots.GoalStep { go_to = "Mushroom" });
+            for (var seed = 0; seed < 8; seed++)
+            {
+                var plan = new Bots.GoalPlan(new[] { goal }, new System.Random(seed), here,
+                    new Dictionary<Transform, int>(), p => p.z < 50f);
+                Assert.IsTrue(plan.Begin());
+                Assert.AreEqual(here.transform, plan.Target);
+                plan.Dispose();
+            }
+        }
+
+        [Test]
+        public void LeaningObjects_AreMarked()
+        {
+            var box = Box("Rail", Vector3.zero, Vector3.one).GetComponent<Renderer>();
+            foreach (var (angles, tilted) in new[] { (Vector3.zero, false), (new Vector3(0f, 30f, 0f), false),
+                         (new Vector3(-90f, 0f, 0f), false), (new Vector3(14f, 0f, 0f), true) })
+            {
+                box.transform.eulerAngles = angles;
+                Assert.AreEqual(tilted, TelemetryRecorder.IsTilted(box), angles.ToString());
+            }
+        }
+
+        [Test]
         public void SpawnFinder_NeverStartsInAClosedRoom()
         {
             Ground(3, 3, new Vector2(-15f, -15f));

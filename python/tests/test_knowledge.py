@@ -240,6 +240,24 @@ def test_find_bugs_lists_the_games_own_errors(project: Path) -> None:
     assert tools.find_bugs("r")["game_errors"] == [{"message": message, "count": 2, "first_t": 3.0}]
 
 
+def test_find_bugs_lists_events_that_never_came(project: Path) -> None:
+    code = """class Bog { void Hit(GameObject g) { PlaytestEvents.Log(g, "bog_fall", name);
+      PlaytestEvents.Log(p != null ? p.gameObject : null, "bog_left"); } }"""
+    (project / SOURCE).write_text(code)
+    tools.save_knowledge("Level", GOALS, RULES, [SOURCE])
+    _record(project, "r", [(3, "bog_left", "Bog", None)])
+    assert tools.find_bugs("r")["events_not_seen"] == ["bog_fall"]
+
+
+def test_find_bugs_passes_on_what_unity_could_not_do(project: Path) -> None:
+    # "test around the pylons" fell back to the whole level, and only Unity's log knew.
+    text = "around 'Pylon': no walkable floor there, bots play the whole level"
+    _record(project, "r", [(0, "setup_problem", text, None)])
+    assert tools.find_bugs("r")["warnings"] == [text]
+    _record(project, "ok", [(3, "door_opened", "Door_A", None)])
+    assert "warnings" not in tools.find_bugs("ok")
+
+
 def test_place_is_a_circle_or_a_room_between_walls() -> None:
     room = Place(name="vault", between=["Vault_W", "Vault_S2"])
     assert room.model_dump(exclude_none=True)["between"] == ["Vault_W", "Vault_S2"]

@@ -23,7 +23,7 @@ An AI agent runs all of this through MCP: `run_playtest` → `wait_for_run` → 
 
 | Bug type | How it is detected |
 |---|---|
-| Stuck spots | Bot keeps pushing input but stays within 2.5 m for 6 s; DBSCAN by location |
+| Stuck spots | Bot keeps pushing input but stays within 2.5 m for 12 s (or two bots for 9 s each); DBSCAN by location |
 | Invisible walls | Bot blocked where no visible geometry (exported render bounds) explains it (nor another bot, in runs where bots collide) |
 | Fall-through | Bot drops through a drawn floor, out of the world or onto something below it; reported where it went through |
 | Physics spikes | IsolationForest on speed / acceleration / vertical-speed features, ≥ 2 bots |
@@ -320,17 +320,46 @@ against false findings (pickups, checkpoints); the other three came after all ch
 that improved it: the bots' behaviour is new in every run, the bugs are not. How to connect your own
 game: [docs/your-own-game.md](docs/your-own-game.md).
 
+### On a stranger's game
+
+The third test was a game we did not write: a small third-person adventure on two planets, with its
+own character, quests and physics puzzles. Its author's scripts got an adapter for the player
+(about 60 lines) and one line per event; everything ran on a copy.
+
+A second AI session read the code first and sealed its list of suspicions until the runs were
+done. Of its six strong ones, PlaytestAI had reported four:
+
+- a barrier around the final shrine that stops nobody;
+- a drawbridge over solid ground;
+- a quest item counter that jumps, so a repair asking for three items works after collecting one;
+- objects that can be used from any distance, even from the other planet. The other session had
+  written this one down as a sure miss.
+
+It missed a hazard that does nothing (the agent wrote no rule for it; `find_bugs` now lists events that
+never came), and did not report one puzzle reward that can be taken without the puzzle. It also found
+two things that were not on the list: a physics puzzle that solves itself when the level loads, and
+tree crowns the player can jump into and never leave.
+
+Three caveats. The four matches depended on rules, and the integration notes that suggested most of
+them were written by the same session as the list. The traps in the trees were seen by bots in
+several runs but not yet tried by hand. And the first run, without any setup, reported 14 `stuck`
+places, nearly all false: the test also led to the fixes of Phase 14. After them, 10 runs with new
+seeds had 5 `stuck` findings, 2 of them those trees.
+
 ## Limitations
 
-- **Never tested on someone else's game.** Ember Keeper is a separate project, but the same agents
-  wrote it, the detectors and the bug list.
+- **One stranger's game is one sample.** It was small, and an agent still had to write the adapter,
+  the events and the rules.
 - **Bots do not play to win.** They follow single goals from the knowledge base; without one they
   use mechanics by accident. `find_bugs` lists the rules no bot tested.
 - **Mechanics need hooks.** Rules only see what the game reports with `PlaytestEvents.Log`, and
   bots can only use actions that go through `BotMotor`, `Interactable` or your `PlayerBody` adapter.
 - **Only bots with goals plan routes.** Wandering bots walk straight at things and bump into them on
-  purpose. `stuck` still gives false findings: 4 in 15 runs of our three test levels, and 2 of 10
-  runs aimed at a shut gate reported bots waiting in front of it.
+  purpose.
+- **`stuck` prefers silence to noise.** One bot must be caught for 12 s. That removed most false
+  findings, but a trap the size of a small room is found less often: on Ember Keeper 6.7 of 7 bugs
+  per run instead of 7.0.
+- **Coverage counts the whole play area,** also in a run aimed at one part of it.
 - **Bots do not fly, swim or drive**, and gravity must point down.
 - **A dash looks like a physics glitch** to the anomaly detector (2 false findings in 5 mechanics lab runs).
 - **The visual model knows two art styles.** A new one needs its own training runs
@@ -442,7 +471,8 @@ The model is still below its teacher.
 - [x] **Phase 11: speed.** As-fast-as-possible runs (default), cached screenshot features: 4 minutes of game time in 5 s instead of 48 s, same bugs found, and the same seed repeats the run exactly
 - [x] **Phase 12: knowledge base.** Goals and rules per scene, written by the agent from the game's scripts; mechanics bugs found in 10 of 10 runs instead of 6–7
 - [x] **Phase 13: ways round and aimed runs.** Routes from visible geometry, bypass rule, named places, the agent picks goals and part of the level, bots play the game's own character, script errors; planted bypass found in 8 of 10 one-minute runs, plus one real bypass nobody knew about
-- [ ] **Next.** A game somebody else wrote; regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
+- [x] **Phase 14: a stranger's game.** 4 of 6 bugs suspected from its code found before the list was opened, plus 2 not on it; unconnected parts of a level, warnings to the agent, events that never came, far fewer false `stuck` findings (162 → 25 in 55 stored runs); fresh seeds 151–155, recall / precision: arena 100% / 97%, mechanics 100% / 100%, courtyard 95% / 96%
+- [ ] **Next.** More games by other people; regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout
 
