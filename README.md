@@ -40,6 +40,8 @@ flowchart LR
     MCP -->|start a run| Unity["Unity<br/>16 bots play"]
     Unity -->|telemetry, screenshots| Detect["Python<br/>detectors"]
     Detect -->|findings, report| MCP
+    Detect ~~~ pad["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]
+    style pad fill:none,stroke:none
 ```
 
 `run_playtest` → `wait_for_run` → `find_bugs` → `make_report`. A recorded session with real tool
