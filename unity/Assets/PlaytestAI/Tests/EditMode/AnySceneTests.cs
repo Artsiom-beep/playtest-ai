@@ -96,10 +96,77 @@ namespace PlaytestAI.Tests
             Assert.IsTrue(SpawnFinder.Walkable(PlayArea.Resolve(), others: others).All(p => p.z < 25f));
             Assert.AreEqual(1, others.Count, "the agent is told about the other part");
             Assert.IsTrue(others[0].All(p => p.z > 190f));
-            var far = SpawnFinder.Walkable(PlayArea.Resolve(), true, p => p.z > 195f);
+            List<Vector3> Near(params Vector3[] places) => SpawnFinder.WalkableNear(PlayArea.Resolve(), true, places, 12f);
+            var far = Near(new Vector3(10f, 0f, 205f));
             Assert.That(far.Count, Is.GreaterThan(50));
             Assert.IsTrue(far.All(p => p.z > 190f));
-            Assert.IsEmpty(SpawnFinder.Walkable(PlayArea.Resolve(), true, p => p.z > 500f));
+            Assert.IsEmpty(Near(new Vector3(0f, 0f, 500f)));
+            // The same kind of object on both: neither is left out.
+            var both = Near(new Vector3(0f, 0f, 0f), new Vector3(10f, 0f, 205f));
+            Assert.IsTrue(both.Any(p => p.z < 25f) && both.Any(p => p.z > 190f));
+        }
+
+        [Test]
+        public void SpawnFinder_StartsWhereTheGamesPlayerIs()
+        {
+            // Scenery far larger than the level: a stranger's game had a sea bed around its island.
+            Box("SeaBed", new Vector3(0f, -10.5f, 0f), new Vector3(200f, 1f, 200f));
+            for (var i = 0; i < 9; i++) Box("Island_" + i, new Vector3(10f * (i % 3), -0.5f, 10f * (i / 3)), new Vector3(10f, 1f, 10f));
+            var hero = new GameObject("Hero", typeof(CharacterController)); // not tagged
+            hero.transform.position = new Vector3(5f, 1f, 5f);
+            Physics.SyncTransforms();
+            Assert.AreEqual(hero, GamePlayer.Find());
+            Assert.IsTrue(SpawnFinder.Walkable(PlayArea.Resolve()).All(p => p.y < 0f), "no player known: the largest floor");
+            var spawns = SpawnFinder.Walkable(PlayArea.Resolve(hero));
+            Assert.That(spawns.Count, Is.GreaterThan(100));
+            Assert.IsTrue(spawns.All(p => p.y > 0f));
+            // Around something at the island's edge: the island, not the sea bed below it.
+            Assert.IsTrue(SpawnFinder.WalkableNear(PlayArea.Resolve(), true, new[] { new Vector3(24f, 1f, 10f) }, 12f).All(p => p.y > 0f));
+        }
+
+        [Test]
+        public void SpawnFinder_AroundAnObject_IsItsOwnFloor()
+        {
+            // A yard of 100 m2 between wide wall tops: the yard is meant, not the larger roof.
+            Box("Yard", new Vector3(0f, -0.5f, 0f), new Vector3(10f, 1f, 10f));
+            Box("Roof", new Vector3(25f, 5f, 0f), new Vector3(40f, 10f, 40f));
+            // A gate in the wall of a small locked room: the outside is meant.
+            Ground(4, 4, new Vector2(-20f, 100f));
+            Box("N", new Vector3(5f, 1.5f, 130f), new Vector3(10f, 3f, 0.3f));
+            Box("E", new Vector3(10f, 1.5f, 125f), new Vector3(0.3f, 3f, 10f));
+            Box("W", new Vector3(0f, 1.5f, 125f), new Vector3(0.3f, 3f, 10f));
+            Box("Gate", new Vector3(5f, 1.5f, 120f), new Vector3(10f, 3f, 0.3f));
+            Physics.SyncTransforms();
+            List<Vector3> Near(Vector3 p) => SpawnFinder.WalkableNear(PlayArea.Resolve(), true, new[] { p }, 12f);
+            var yard = Near(new Vector3(0f, 1f, 0f));
+            Assert.That(yard.Count, Is.GreaterThan(15));
+            Assert.IsTrue(yard.All(p => p.y < 2f));
+            var gate = Near(new Vector3(5f, 1.5f, 120f));
+            Assert.That(gate.Count, Is.GreaterThan(30));
+            Assert.IsFalse(gate.Any(p => p.x > 0f && p.x < 10f && p.z > 120f && p.z < 130f), "locked in");
+        }
+
+        [Test]
+        public void SpawnFinder_OnlyFloorThePlayersLayerStandsOn()
+        {
+            Ground(4, 4, new Vector2(-20f, -20f));
+            var ghost = Box("CameraBlocker", new Vector3(0f, 5f, 0f), new Vector3(60f, 1f, 60f));
+            ghost.layer = 4;
+            var hero = new GameObject("Hero") { tag = "Player", layer = 5 };
+            Physics.SyncTransforms();
+            Physics.IgnoreLayerCollision(4, 5, true);
+            try
+            {
+                var area = PlayArea.Resolve(GamePlayer.Find());
+                Assert.AreEqual(20f, area.Max.x, 1e-3, "nothing a bot can touch is no part of the level");
+                var spawns = SpawnFinder.Walkable(area);
+                Assert.That(spawns.Count, Is.GreaterThan(300));
+                Assert.IsTrue(spawns.All(p => Mathf.Abs(p.y - 1f) < 0.05f));
+            }
+            finally
+            {
+                Physics.IgnoreLayerCollision(4, 5, false);
+            }
         }
 
         [Test]
@@ -152,6 +219,50 @@ namespace PlaytestAI.Tests
                 box.transform.eulerAngles = angles;
                 Assert.AreEqual(tilted, TelemetryRecorder.IsTilted(box), angles.ToString());
             }
+        }
+
+        [Test]
+        public void BoxFit_OnlyBoxesFillTheirBox()
+        {
+            bool Fills(PrimitiveType type, Vector3 angles, Vector3 size)
+            {
+                var go = GameObject.CreatePrimitive(type);
+                go.transform.localScale = size;
+                go.transform.eulerAngles = angles;
+                return new BoxFit().Fills(go.GetComponent<Renderer>());
+            }
+            Assert.IsTrue(Fills(PrimitiveType.Cube, Vector3.zero, new Vector3(6f, 3f, 0.3f)), "wall");
+            Assert.IsTrue(Fills(PrimitiveType.Cube, new Vector3(0f, 90f, 0f), new Vector3(6f, 3f, 0.3f)), "turned wall");
+            Assert.IsTrue(Fills(PrimitiveType.Plane, Vector3.zero, Vector3.one), "plane: has no sides");
+            Assert.IsFalse(Fills(PrimitiveType.Cylinder, Vector3.zero, new Vector3(9f, 0.2f, 9f)), "round floor");
+            Assert.IsFalse(Fills(PrimitiveType.Sphere, Vector3.zero, Vector3.one * 4f), "rock");
+            Assert.IsFalse(Fills(PrimitiveType.Cube, new Vector3(0f, 45f, 0f), new Vector3(6f, 3f, 0.3f)), "diagonal wall");
+
+            // A door frame: two posts and a beam in one mesh, a hole in the middle.
+            var cube = Box("Cube", Vector3.zero, Vector3.one).GetComponent<MeshFilter>().sharedMesh;
+            CombineInstance Part(Vector3 at, Vector3 size) =>
+                new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(at, Quaternion.identity, size) };
+            var frame = new Mesh();
+            frame.CombineMeshes(new[]
+            {
+                Part(new Vector3(-1.2f, 1.5f, 0f), new Vector3(0.3f, 3f, 0.3f)),
+                Part(new Vector3(1.2f, 1.5f, 0f), new Vector3(0.3f, 3f, 0.3f)),
+                Part(new Vector3(0f, 2.85f, 0f), new Vector3(2.7f, 0.3f, 0.3f)),
+            });
+            var door = new GameObject("Frame", typeof(MeshFilter), typeof(MeshRenderer));
+            door.GetComponent<MeshFilter>().sharedMesh = frame;
+            Assert.IsFalse(new BoxFit().Fills(door.GetComponent<Renderer>()), "door frame");
+        }
+
+        [Test]
+        public void ColliderWithoutMesh_IsReported()
+        {
+            Assert.IsEmpty(SceneCheck.EmptyReferences(new List<ITelemetrySource>()));
+            Box("Wall", Vector3.zero, Vector3.one).AddComponent<MeshCollider>(); // takes the filter's mesh
+            for (var i = 0; i < 2; i++) new GameObject("Bush").AddComponent<MeshCollider>();
+            new GameObject("Off").AddComponent<MeshCollider>().enabled = false;
+            var hint = SceneCheck.EmptyReferences(new List<ITelemetrySource>()).Single();
+            Assert.AreEqual("MeshCollider without a mesh, so without collision: Bush (2 of 3)", hint);
         }
 
         [Test]

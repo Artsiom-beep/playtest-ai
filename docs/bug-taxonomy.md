@@ -67,6 +67,10 @@ violation is enough for a finding. `checks` in the answer of
 
 ## Detectors
 
+Movement detectors skip the time between `control_lost` and `control_back` (dead, stunned, cutscene).
+Boxes marked `tilted` (the object does not fill its box: leaning, round, a rock, a door frame) are no
+evidence for `fall_through` through drawn floor or for `wall_clip`.
+
 | Finding | Rule |
 |---|---|
 | `stuck` | bot stays within 2.5 m (XZ) while its mean input is ≥ 0.5: one bot for ≥ 12 s, or two bots at the same place for ≥ 9 s each (6 s until Phase 14: 162 false findings in 55 stored runs, now 25, with all 25 planted traps still found) |

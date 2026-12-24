@@ -166,7 +166,9 @@ namespace PlaytestAI.Session
             }
 
             UnityEngine.Random.InitState(Request.seed);
-            Area = PlayArea.Resolve();
+            var player = GamePlayer.Find();
+            _playerLayer = player != null ? player.layer : (int?)null;
+            Area = PlayArea.Resolve(player);
             // Before the recorder starts: it lists planted bugs and visible renderers.
             if (Request.visual_bugs == "random")
                 VisualBugFactory.SpawnRandom(new System.Random(Request.seed), RandomVisualBugsPerKind, transform);
@@ -212,7 +214,7 @@ namespace PlaytestAI.Session
                 var spawn = SpawnPoint(i);
                 if (!Request.training)
                     spawn = SpawnFinder.Jitter(spawn, new Vector3(UnityEngine.Random.Range(-1f, 1f), 0f,
-                        UnityEngine.Random.Range(-1f, 1f)));
+                        UnityEngine.Random.Range(-1f, 1f)), Area.Solid);
                 var botPrefab = mixed && i % 2 == 0 ? explorerBotPrefab : prefab;
                 var bot = SpawnBot(botPrefab, spawn, isNpc ? $"leader_{i:00}" : $"bot_{i:00}", i);
                 bodies.Add(bot.GetComponent<BotBody>());
@@ -300,14 +302,9 @@ namespace PlaytestAI.Session
                 return false;
             }
             _problems.Clear(); // about parts of the level this run is not about
-            var targets = (_walkTargets ?? SpawnFinder.Walkable(Area, forSpawns: false)).FindAll(Near);
-            var starts = SpawnFinder.Walkable(Area).FindAll(Near);
-            if (targets.Count == 0 || starts.Count == 0)
-            {
-                // Not on the main part of the level: another island, another planet.
-                targets = SpawnFinder.Walkable(Area, false, Near).FindAll(Near);
-                starts = SpawnFinder.Walkable(Area, true, Near).FindAll(Near);
-            }
+            var places = centres.ConvertAll(c => c.position);
+            var targets = SpawnFinder.WalkableNear(Area, false, places, Request.around_m);
+            var starts = SpawnFinder.WalkableNear(Area, true, places, Request.around_m);
             if (targets.Count == 0 || starts.Count == 0)
             {
                 Problem($"around '{Request.around}': " + (centres.Count == 0 ? "no such object" : "no walkable floor there") +
@@ -321,12 +318,13 @@ namespace PlaytestAI.Session
             _spawns.AddRange(starts);
         }
 
+        int? _playerLayer; // null = the scene has no player
+
         /// <summary>Many games know the player by its tag and layer: look like it.</summary>
-        static void LookLikeThePlayer(GameObject bot)
+        void LookLikeThePlayer(GameObject bot)
         {
-            var player = GameObject.FindWithTag("Player");
-            if (player != null && player.GetComponentInParent<ITelemetrySource>() == null)
-                foreach (var t in bot.GetComponentsInChildren<Transform>()) t.gameObject.layer = player.layer;
+            if (_playerLayer.HasValue)
+                foreach (var t in bot.GetComponentsInChildren<Transform>()) t.gameObject.layer = _playerLayer.Value;
             bot.tag = "Player";
         }
 

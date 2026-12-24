@@ -90,6 +90,24 @@ def test_someone_elses_run_is_a_conflict_and_a_closed_editor_fails_at_once(monke
     assert len(calls) == 1
 
 
+def test_a_run_that_just_finished_is_waited_for(monkeypatch, data_dir: Path) -> None:
+    # The result file appears a moment before Unity leaves Play Mode: whoever starts the next run
+    # right after reading it was told that the finished run is still going.
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    done = data_dir / "runs" / "before"
+    done.mkdir(parents=True)
+    (done / "run_complete.json").write_text("{}", encoding="utf-8")
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) < 3:
+            return httpx.Response(409, json={"error": "busy", "run_id": "before"})
+        return httpx.Response(202, json={"accepted": True, "run_id": "r"})
+
+    assert _client(handler).start_playtest("r", 4, 10)["accepted"] is True
+
+
 def test_unity_is_told_where_runs_are_read_from(data_dir: Path) -> None:
     # A game outside this repository records into its own folder; without this check the client
     # would wait forever for a run that is written somewhere else.

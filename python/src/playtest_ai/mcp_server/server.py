@@ -58,6 +58,8 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     that do not work. Check them before saying that something is fine.
     `coverage.floor_coverage`: share of the reachable floor visited; `not_visited`: its largest
     pieces without bots, each with an object close by to pass as `around` in the next run.
+    `fell_out_of_world`: places where bots left the level and the game did nothing (no death, no
+    respawn). A player would fall forever; check whether a player can get there.
     `empty_references`: fields of the game's scripts that point at nothing. Hints, not bugs: read
     the script to see whether the field is needed (a barrier without its collider stops nobody).
 

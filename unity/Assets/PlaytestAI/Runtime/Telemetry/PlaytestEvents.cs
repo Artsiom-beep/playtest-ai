@@ -22,6 +22,13 @@ namespace PlaytestAI.Telemetry
         /// Without it the jump looks like walking through the walls in between.</summary>
         public static void Teleported(GameObject actor) => Log(actor, "teleport");
 
+        /// <summary>The character no longer does what its player wants: dead, stunned, in a
+        /// cutscene. Until <see cref="ControlBack"/> the detectors ignore how it moves, so a body
+        /// that sinks into a swamp is not reported as a hole in the floor.</summary>
+        public static void ControlLost(GameObject actor) => Log(actor, "control_lost");
+
+        public static void ControlBack(GameObject actor) => Log(actor, "control_back");
+
         /// <param name="actor">Who caused it (a bot or the player); null = the world.</param>
         /// <param name="name">What happened, snake_case: lever_pulled, door_opened, key_picked.</param>
         /// <param name="subject">Which object (its name), so rules can follow one door.</param>

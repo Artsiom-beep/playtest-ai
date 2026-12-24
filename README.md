@@ -346,10 +346,29 @@ several runs but not yet tried by hand. And the first run, without any setup, re
 places, nearly all false: the test also led to the fixes of Phase 14. After them, 10 runs with new
 seeds had 5 `stuck` findings, 2 of them those trees.
 
+### A larger one, where it did badly at first
+
+The fourth test was a published Unity teaching project: two large levels with doors, lifts, enemies and
+acid pools (about 350 lines of adapter and events, work on a copy).
+
+- **As released, PlaytestAI was useless there.** Bots were on a layer that falls through the floors, or
+  stood on the scenery around the level: 26 to 73 findings per run, all false. Bots now start where
+  the player stands, on the player's layer.
+- **Blind result: 0 of the 2 suspicions on the sealed list.** The runs reported two other things: a
+  lift that works only once (harmless) and a script error of an enemy. 39 of 41 findings were false.
+- **The worst problem was in the data and nobody said so.** One level has no kill zone around it: bots
+  fell off its edge 336 times in 5 runs and the game never reacted. This was noticed only after the list
+  was opened. `find_bugs` now lists such places, and colliders whose mesh is missing (28 there; that was
+  one of the two suspicions).
+- On 5 new seeds per level, false falls and wall clips went from 16 to 0. What is left is `stuck`, about
+  3 per run, mostly at shut doors and in corners.
+
 ## Limitations
 
-- **One stranger's game is one sample.** It was small, and an agent still had to write the adapter,
-  the events and the rules.
+- **Two strangers' games are two samples,** with 4 of 6 and 0 of 2 suspected bugs found blind. An agent
+  still had to write the adapter, the events and the rules.
+- **On an unknown game most `stuck` findings are false:** bots push against doors that are meant to be
+  shut. Filtering by "somebody else walked out" was measured and dropped: it hid half of the real traps.
 - **Bots do not play to win.** They follow single goals from the knowledge base; without one they
   use mechanics by accident. `find_bugs` lists the rules no bot tested.
 - **Mechanics need hooks.** Rules only see what the game reports with `PlaytestEvents.Log`, and
@@ -357,9 +376,9 @@ seeds had 5 `stuck` findings, 2 of them those trees.
 - **Only bots with goals plan routes.** Wandering bots walk straight at things and bump into them on
   purpose.
 - **`stuck` prefers silence to noise.** One bot must be caught for 12 s. That removed most false
-  findings, but a trap the size of a small room is found less often: Ember Keeper's vault in 7 of
-  the last 10 runs. All of its bugs: 6.5 of 7 per run there (seeds 161–165 and 171–175: 6.8 and
-  6.2), 6.7 in Phase 14, 7.0 before the change.
+  findings, but a trap the size of a small room is found less often: Ember Keeper's vault in 11 of
+  the last 20 runs. All of its bugs: 6.5 of 7 per run there (seeds 181–200; the same in Phase 15),
+  6.7 in Phase 14, 7.0 before the change.
 - **`coverage` counts the whole play area;** `floor_coverage` only the floor bots could reach (not
   written for the test arena, which has its own spawn points).
 - **Hints need reading.** `empty_references` also lists fields that are empty on purpose.
@@ -475,6 +494,7 @@ The model is still below its teacher.
 - [x] **Phase 13: ways round and aimed runs.** Routes from visible geometry, bypass rule, named places, the agent picks goals and part of the level, bots play the game's own character, script errors; planted bypass found in 8 of 10 one-minute runs, plus one real bypass nobody knew about
 - [x] **Phase 14: a stranger's game.** 4 of 6 bugs suspected from its code found before the list was opened, plus 2 not on it; unconnected parts of a level, warnings to the agent, events that never came, far fewer false `stuck` findings (162 → 25 in 55 stored runs); fresh seeds 151–155, recall / precision: arena 100% / 97%, mechanics 100% / 100%, courtyard 95% / 96%
 - [x] **Phase 15: less noise on unknown games.** Physics findings are measured against what is usual in that very game (158 stored runs: false ones 54 → 0, all 73 real ones kept); pauses and scene changes no longer end a run; empty script fields, floor nobody visited; fresh seeds 171–175, recall / precision: arena 100% / 100%, mechanics 100% / 100%, courtyard 95% / 96%
+- [x] **Phase 16: a larger stranger's game.** Bots start where the player stands and on its layer; deaths and cutscenes are no findings; shapes that do not fill their box are no evidence (false falls and clips 16 → 0 in 10 runs); edges nobody guards and colliders without a mesh are reported; fresh seeds 181–185, recall / precision: arena 96% / 97% (the old code gives the same on these seeds), mechanics 100% / 100%, courtyard 95% / 96%
 - [ ] **Next.** More games by other people; regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

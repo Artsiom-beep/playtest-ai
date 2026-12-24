@@ -112,7 +112,8 @@ def _through_drawn_floor(
     an edge keeps the centre outside. Moving parts (a ferry) are skipped, as are teleports and
     bots thrown higher than `max_rise_m` (a broken jump pad).
     """
-    floors = [b for b in boxes if not b.dynamic]
+    # `tilted`: the object does not fill its box (a rock, a round floor), so its edge is unknown.
+    floors = [b for b in boxes if not (b.dynamic or b.tilted)]
     teleports = events.filter(pl.col("name").is_in(TELEPORT_EVENTS)) if events.height else events
     hits: list[tuple[float, float, float, float, str]] = []
     for (bot_id,), bot in frames.group_by(["bot_id"], maintain_order=True):

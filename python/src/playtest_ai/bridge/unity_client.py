@@ -41,6 +41,11 @@ class UnityBridgeConflict(UnityBridgeError):
         self.run_id = run_id
 
 
+def _finished(run_id: str) -> bool:
+    """Its result is written and Unity is only leaving Play Mode: free in a moment."""
+    return bool(run_id) and (data_dir() / "runs" / run_id / "run_complete.json").is_file()
+
+
 class UnityClient:
     def __init__(
         self, base_url: str = UNITY_BRIDGE_URL, timeout: float = 5.0, busy_retry_s: float = 180.0
@@ -99,8 +104,9 @@ class UnityClient:
             except UnityBridgeConflict as exc:
                 if exc.run_id == run_id:
                     return {"accepted": True, "run_id": run_id}
-                if not (lost_reply and exc.run_id == "") or time.monotonic() > deadline:
-                    raise  # someone else's run (or unknown and out of time)
+                unknown = lost_reply and exc.run_id == ""
+                if not (unknown or _finished(exc.run_id)) or time.monotonic() > deadline:
+                    raise  # someone else's run (or out of time)
             except UnityBridgeBusy:
                 if time.monotonic() > deadline:
                     raise

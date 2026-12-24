@@ -9,6 +9,8 @@ bounds of its geometry when it has none. Old runs without it were all on the 40 
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import polars as pl
 
@@ -62,3 +64,30 @@ def find_out_of_bounds(
         eps=2.5,
         details="Bot left the playable area; position is the last point inside it.",
     )
+
+
+def falls_nobody_caught(
+    frames: pl.DataFrame, events: pl.DataFrame, limit: int = 5
+) -> dict[str, Any] | None:
+    """Where bots left the floor before the playtest had to pick them up 20 m under the kill height.
+
+    `fell_out_of_world` is only logged when the game itself did nothing on the way: no death, no
+    respawn. A player who steps off there falls forever. Not a finding: under a hole in the floor
+    this is the same bug seen again, and some levels are fenced off in ways bots do not respect.
+    """
+    if frames.is_empty() or events.is_empty():
+        return None
+    falls = events.filter(pl.col("name") == "fell_out_of_world").select("bot_id", "t").sort("t")
+    if falls.is_empty():
+        return None
+    floor = frames.filter(pl.col("grounded")).select("bot_id", "t", "x", "y", "z").sort("t")
+    left = falls.join_asof(floor, on="t", by="bot_id", strategy="backward", check_sortedness=False)
+    points = left.drop_nulls("x").select("x", "y", "z", "t", "bot_id").rows()
+    places = cluster_points("out_of_bounds", points, eps=3.0)
+    return {
+        "falls": falls.height,
+        "places": [
+            {"left_floor_at": f.position, "falls": f.occurrences, "bots": len(f.bot_ids)}
+            for f in places[:limit]
+        ],
+    }

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using PlaytestAI.BugInjection;
 using UnityEngine;
@@ -8,8 +7,9 @@ namespace PlaytestAI.Session
     /// <summary>
     /// Finds where bots can start in a scene without spawn points. Casts rays straight down on a
     /// grid over the play area; a hit is walkable if the surface is flat and a bot capsule fits
-    /// above it. Only the largest connected walkable region is kept: a wall top is flat too, but
-    /// starting there is no playtest (and a small region behind a wall is a trap, not a start).
+    /// above it. Only one connected region is kept, the one with the game's player or else the
+    /// largest: a wall top is flat too, but starting there is no playtest (and a small region
+    /// behind a wall is a trap, not a start).
     /// </summary>
     public static class SpawnFinder
     {
@@ -23,17 +23,96 @@ namespace PlaytestAI.Session
         public const float WallHeight = 1.9f;
         const float CapsuleRadius = 0.45f;
 
-        /// <summary>Capsule-centre positions (1 m above the surface) of the main walkable region,
-        /// away from planted bugs, in a fixed order (row by row).</summary>
+        /// <summary>A connected piece of walkable floor: capsule-centre positions (1 m above the
+        /// surface) in a fixed order (row by row).</summary>
+        sealed class Part
+        {
+            public List<Vector3> Points;
+            public int Inside; // points with floor on all four sides
+
+            public bool IsLevel => Points.Count >= MinPart && Inside >= MinInside;
+
+            public float DistanceTo(Vector3 place)
+            {
+                var best = float.PositiveInfinity;
+                foreach (var p in Points) best = Mathf.Min(best, (p - place).sqrMagnitude);
+                return best;
+            }
+        }
+
+        /// <summary>The main walkable part of the level: the one where the game's player stands, or
+        /// else the largest one.</summary>
         /// <param name="forSpawns">True for spawn spots: never inside a bug, never in a closed room.
         /// False for walk targets: bots must not know where the bugs are, or they would never walk
         /// into them, and a room behind a shut door is worth heading for (the door may open).</param>
-        /// <param name="near">Optional: the region with the most points there instead of the largest
-        /// one (a second island, when the agent wants just that one tested).</param>
-        /// <param name="others">Optional: gets every other region that is large enough to be a part
-        /// of the level.</param>
+        /// <param name="others">Optional: gets every other part that is large enough to matter.</param>
         public static List<Vector3> Walkable(PlayArea.Info area, bool forSpawns = true,
-            Func<Vector3, bool> near = null, List<List<Vector3>> others = null)
+            List<List<Vector3>> others = null)
+        {
+            var parts = Parts(area, forSpawns);
+            var main = Main(parts, area);
+            foreach (var p in parts)
+                if (p != main && p.IsLevel) others?.Add(p.Points);
+            return main?.Points ?? new List<Vector3>();
+        }
+
+        /// <summary>
+        /// Walkable places at most <paramref name="metres"/> (horizontally) from any of these places.
+        /// They may lie on different parts of the level (islands, planets): each place counts the
+        /// part closest to it, not the sea bed below or the roof above.
+        /// </summary>
+        public static List<Vector3> WalkableNear(PlayArea.Info area, bool forSpawns, IReadOnlyList<Vector3> places,
+            float metres)
+        {
+            const int enough = 8; // points: one or two are an edge or a windowsill
+            const float smallPenalty = 4f; // metres; a roof is further away than that
+            var parts = Parts(area, forSpawns);
+            var main = Main(parts, area);
+            var found = new HashSet<Vector3>();
+            foreach (var place in places)
+            {
+                var best = new List<Vector3>();
+                var closest = float.PositiveInfinity;
+                foreach (var part in parts)
+                {
+                    var near = part.Points.FindAll(p => new Vector2(p.x - place.x, p.z - place.z).magnitude <= metres);
+                    if (near.Count < enough) continue;
+                    var distance = Mathf.Sqrt(part.DistanceTo(place));
+                    // A small piece may be a locked room behind the gate that is meant.
+                    if (part != main && !part.IsLevel) distance += smallPenalty;
+                    if (distance >= closest) continue;
+                    closest = distance;
+                    best = near;
+                }
+                found.UnionWith(best);
+            }
+            var list = new List<Vector3>(found);
+            list.Sort(RowByRow);
+            return list;
+        }
+
+        static Part Main(List<Part> parts, PlayArea.Info area)
+        {
+            Part best = null;
+            if (area.Start.HasValue)
+            {
+                var closest = float.PositiveInfinity;
+                foreach (var p in parts)
+                {
+                    if (!p.IsLevel) continue; // a player may start on a small rock or in a ship
+                    var distance = p.DistanceTo(area.Start.Value);
+                    if (distance >= closest) continue;
+                    closest = distance;
+                    best = p;
+                }
+                if (best != null) return best;
+            }
+            foreach (var p in parts)
+                if (best == null || p.Points.Count > best.Points.Count) best = p;
+            return best;
+        }
+
+        static List<Part> Parts(PlayArea.Info area, bool forSpawns)
         {
             Physics.SyncTransforms();
             var nx = Mathf.Max(1, Mathf.FloorToInt((area.Max.x - area.Min.x) / Step));
@@ -47,25 +126,26 @@ namespace PlaytestAI.Session
                 var z = area.Min.y + Step * (iz + 0.5f);
                 grid[ix, iz] = Probe(new Vector3(x, area.TopY + 2f, z), area, bugs);
             }
-            return BestRegion(grid, nx, nz, forSpawns, near, others);
+            return Connect(grid, nx, nz, forSpawns, area.Solid);
         }
 
         /// <summary>A spawn moved by a random offset, unless something stands there: a bot that
         /// started inside a torch pillar could not move, and came back there after each respawn.</summary>
-        public static Vector3 Jitter(Vector3 spawn, Vector3 offset) =>
-            Fits(spawn + offset + Vector3.down) ? spawn + offset : spawn;
+        public static Vector3 Jitter(Vector3 spawn, Vector3 offset, int solid = ~0) =>
+            Fits(spawn + offset + Vector3.down, solid) ? spawn + offset : spawn;
 
         /// <summary>Room for a bot (2 m tall, radius 0.45) standing here.</summary>
-        static bool Fits(Vector3 feet) => !Physics.CheckCapsule(feet + Vector3.up * (CapsuleRadius + 0.05f),
-            feet + Vector3.up * (2f - CapsuleRadius), CapsuleRadius, ~0, QueryTriggerInteraction.Ignore);
+        static bool Fits(Vector3 feet, int solid) => !Physics.CheckCapsule(feet + Vector3.up * (CapsuleRadius + 0.05f),
+            feet + Vector3.up * (2f - CapsuleRadius), CapsuleRadius, solid, QueryTriggerInteraction.Ignore);
 
         static Vector3? Probe(Vector3 from, PlayArea.Info area, PlantedBug[] bugs)
         {
-            if (!Physics.Raycast(from, Vector3.down, out var hit, from.y - area.KillY, ~0, QueryTriggerInteraction.Ignore))
+            if (!Physics.Raycast(from, Vector3.down, out var hit, from.y - area.KillY, area.Solid,
+                    QueryTriggerInteraction.Ignore))
                 return null;
             if (hit.normal.y < 0.9f) return null; // slope or wall edge
             var feet = hit.point;
-            if (!Fits(feet)) return null; // under a platform, in a wall
+            if (!Fits(feet, area.Solid)) return null; // under a platform, in a wall
             foreach (var b in bugs)
             {
                 var d = new Vector2(feet.x - b.transform.position.x, feet.z - b.transform.position.z);
@@ -93,13 +173,10 @@ namespace PlaytestAI.Session
             return count;
         }
 
-        static List<Vector3> BestRegion(Vector3?[,] grid, int nx, int nz, bool wallsSeparate,
-            Func<Vector3, bool> near, List<List<Vector3>> others)
+        static List<Part> Connect(Vector3?[,] grid, int nx, int nz, bool wallsSeparate, int solid)
         {
-            var bestScore = 0;
+            var parts = new List<Part>();
             var seen = new bool[nx, nz];
-            var best = new List<Vector3>();
-            var bestInside = 0;
             var queue = new Queue<Vector2Int>();
             for (var sx = 0; sx < nx; sx++)
             for (var sz = 0; sz < nz; sz++)
@@ -121,34 +198,23 @@ namespace PlaytestAI.Session
                         if (n.x < 0 || n.y < 0 || n.x >= nx || n.y >= nz || seen[n.x, n.y]) continue;
                         var q = grid[n.x, n.y];
                         if (!q.HasValue || Mathf.Abs(q.Value.y - p.y) > MaxStepUp) continue;
-                        if (wallsSeparate && WallBetween(p, q.Value)) continue;
+                        if (wallsSeparate && WallBetween(p, q.Value, solid)) continue;
                         seen[n.x, n.y] = true;
                         queue.Enqueue(n);
                     }
                 }
-                var score = 0;
-                foreach (var p in region) if (near == null || near(p)) score++;
-                var loser = region;
-                var inside = others != null && region.Count >= MinPart ? Inside(cells) : 0;
-                var loserInside = inside;
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    loser = best;
-                    loserInside = bestInside;
-                    best = region;
-                    bestInside = inside;
-                }
-                if (loser.Count >= MinPart && loserInside >= MinInside) others?.Add(loser);
+                region.Sort(RowByRow);
+                parts.Add(new Part { Points = region, Inside = region.Count >= MinPart ? Inside(cells) : 0 });
             }
-            best.Sort((a, b) => a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x));
-            return best;
+            return parts;
         }
 
-        static bool WallBetween(Vector3 a, Vector3 b)
+        static int RowByRow(Vector3 a, Vector3 b) => a.z != b.z ? a.z.CompareTo(b.z) : a.x.CompareTo(b.x);
+
+        static bool WallBetween(Vector3 a, Vector3 b, int solid)
         {
             var up = Vector3.up * (WallHeight - 1f); // the points are 1 m above the floor
-            return Physics.Linecast(a + up, b + up, ~0, QueryTriggerInteraction.Ignore);
+            return Physics.Linecast(a + up, b + up, solid, QueryTriggerInteraction.Ignore);
         }
 
         static readonly Vector2Int[] Neighbours =

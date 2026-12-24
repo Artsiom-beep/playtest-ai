@@ -12,7 +12,9 @@ In your project's `Packages/manifest.json` (Unity 6.3):
 ```
 
 Your scenes need no changes: start points, the play area and the kill height come from the level's
-colliders. By default bots use their own body: a 2 m tall capsule that walks at 5 m/s and jumps
+colliders. Bots start on the part of the level where your player stands (found by your `PlayerBody`,
+the tag `Player`, or the only `CharacterController`), not on the backdrop around it, and only on
+floors that the player's layer collides with. By default bots use their own body: a 2 m tall capsule that walks at 5 m/s and jumps
 about 1.8 m, with the `Player` tag and your player's layer, so triggers that look for those react.
 
 ### Let bots play your own character (recommended)
@@ -39,6 +41,16 @@ A playtest copies the player once per bot and switches off the copies' cameras. 
 component does nothing. `Rigidbody` and `CharacterController` players both work.
 `run_playtest(game_player=false)` goes back to PlaytestAI's capsule.
 
+Games are usually written for one player, and an adapter has to bridge that:
+
+- **Scene events that point at the player object** (a pickup calls `Player.Heal()`) reach the scene's
+  own player, who is switched off, not a bot. Pass them on to the nearest bot.
+- **Singletons** (`PlayerInput.Instance`, a shared screen fade) are shared by all bots. Two bots dying
+  at once can block each other in a way one player never could. Make such effects instant, and do not
+  write rules about what they delay.
+- **Children that switch themselves off in `Awake`** are copied in that state, and their `Awake` runs
+  late, at the first use. An error about them in `game_errors` may come from the copy.
+
 ## 2. Start the bridge and point the MCP server at your game's data
 
 Open the project, enable **PlaytestAI > Bridge** (or start Unity with `-playtestBridge`). Runs are
@@ -64,13 +76,16 @@ Then ask your agent for `run_playtest(scene="YourScene")`; `unity_status` lists 
 
 ## 3. Tell it what your game does on purpose
 
-Two things look like bugs from the outside:
+Three things look like bugs from the outside:
 
 ```csharp
 PlaytestEvents.Teleported(player);              // after a portal, a checkpoint, a cutscene move
+PlaytestEvents.ControlLost(player);             // dead, stunned, in a cutscene ...
+PlaytestEvents.ControlBack(player);             // ... until here nothing it does is a finding
 public class Gate : MonoBehaviour, IDynamicPart // scenery moved by a script (a gate, a lift)
 ```
 
+Without the second pair a dead body that sinks into a swamp is reported as a hole in the floor.
 Objects with a `Rigidbody` or an `Animator` are recognised as moving without the marker.
 
 ## 4. Report mechanics as events, let the agent write rules
@@ -151,8 +166,10 @@ Bots do not have to play the whole game. The agent picks the part and the mechan
 | `around="Vault_Gate", around_m=12` | start and wander only near these objects |
 | `goal_share=1.0` | every bot does the goals, nobody wanders |
 
-A level can have parts that no floor connects: islands, a second planet. Bots start on the largest
-one, and `find_bugs` lists the others under `warnings`; test each with `around` an object there. If
+A level can have parts that no floor connects: islands, a second planet. Bots start on the
+part the player starts on, and `find_bugs` lists the others under `warnings`; test each with `around`
+an object there. A name that fits several objects (`around="Checkpoint"`) covers all of them, also on
+parts that are not connected: a quick way to spread bots over a long level. If
 the game normally takes the player there (a flight), your `PlayerBody` can set up what the player
 would have by then; log that as an event, so that nobody mistakes it for the game's own doing.
 
@@ -176,6 +193,15 @@ largest pieces they did not, each with an object close by: pass its name as `aro
 `Barrier.wall on 'Shrine' (1 of 1)`: a barrier without its collider stops nobody, and no error says
 so. These are hints: many fields are optional. Those filled on some objects and empty on others come
 first; sounds, particles and materials are left out.
+
+The first line may be about colliders: `MeshCollider without a mesh, so without collision: Bush (28 of
+1093)`. The mesh file was deleted or never committed. The object is drawn and stops nobody.
+
+### Falling off the level
+
+`fell_out_of_world` lists where bots left the level and the game did nothing: no death, no respawn. A
+player who steps off there falls forever. Check whether a player can get there: bots may have started
+on a roof.
 
 ### Menus, game over, broken starts
 

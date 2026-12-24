@@ -180,12 +180,6 @@ namespace PlaytestAI.Editor.Bridge
                     return;
                 }
                 req.training = false; // training runs in the standalone player, never via the bridge
-                var problem = RequestProblem(req, _scenes, _dataDir, _hasArena);
-                if (problem != null)
-                {
-                    Reply(ctx, 400, "{\"error\":\"" + Escape(problem) + "\"}");
-                    return;
-                }
                 lock (PendingLock)
                 {
                     if (_playing || File.Exists(_pendingFile))
@@ -198,6 +192,14 @@ namespace PlaytestAI.Editor.Bridge
                     if (!_ready)
                     {
                         Reply(ctx, 503, "{\"error\":\"editor is busy (importing, compiling or starting); retry\"}");
+                        return;
+                    }
+                    // Only now: until the Editor is ready the scene list is empty, and a request sent
+                    // right after a run was refused as "unknown scene".
+                    var problem = RequestProblem(req, _scenes, _dataDir, _hasArena);
+                    if (problem != null)
+                    {
+                        Reply(ctx, 400, "{\"error\":\"" + Escape(problem) + "\"}");
                         return;
                     }
                     // Reply BEFORE the main thread can see the request: it enters Play Mode, which

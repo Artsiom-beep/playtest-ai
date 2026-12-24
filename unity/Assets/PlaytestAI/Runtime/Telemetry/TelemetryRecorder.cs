@@ -66,10 +66,12 @@ namespace PlaytestAI.Telemetry
                 _writer.WriteLine(TelemetryJson.PlantedBug(bug.bugId, bug.KindName, bug.transform.position, bug.radius));
             // What the player can see. Lets analysis tell "blocked by a wall" (expected) from
             // "blocked by nothing visible" (invisible collision bug). Bots are excluded.
+            var fit = new BoxFit();
             foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
             {
                 if (!r.enabled || r.GetComponentInParent<ITelemetrySource>() != null) continue;
-                _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max, IsMoving(r), IsTilted(r)));
+                _writer.WriteLine(TelemetryJson.VisibleBox(r.name, r.bounds.min, r.bounds.max, IsMoving(r),
+                    IsTilted(r) || !fit.Fills(r)));
             }
             if (walkable != null && walkable.Count > 0) _writer.WriteLine(TelemetryJson.Walkable(walkable));
             Debug.Log($"[PlaytestAI] Recording run '{runId}' to {dir}");

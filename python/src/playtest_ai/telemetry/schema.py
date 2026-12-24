@@ -82,8 +82,8 @@ class VisibleBox(BaseModel):
     # A part that moves or comes and goes (a door, a pickup): where it is at the start is not
     # where it always is, so the wall-clip check skips it.
     dynamic: bool = False
-    # A leaning object (a ramp, its rails): this axis-aligned box is much bigger than the object,
-    # so passing through the box proves nothing.
+    # The object does not fill this axis-aligned box: it leans (a ramp, its rails) or is not
+    # box-shaped (a rock, a door frame, a bush). Passing through the box proves nothing.
     tilted: bool = False
 
 

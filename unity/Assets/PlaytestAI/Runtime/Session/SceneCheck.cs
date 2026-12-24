@@ -42,7 +42,7 @@ namespace PlaytestAI.Session
                     names.Add(script.name);
                 }
             }
-            return empty
+            var hints = empty
                 // Filled on some objects and empty on others is the likelier mistake.
                 .OrderBy(e => e.Value.Count == total[e.Key] ? 1 : 0)
                 .ThenBy(e => e.Key.DeclaringType?.Name, StringComparer.Ordinal)
@@ -54,6 +54,22 @@ namespace PlaytestAI.Session
                     var more = names.Count > 1 ? $" and {names.Count - 1} more" : "";
                     return $"{e.Key.DeclaringType?.Name}.{e.Key.Name} on '{names[0]}'{more} ({names.Count} of {total[e.Key]})";
                 }).ToList();
+            if (CollidersWithoutMesh(bots) is { } hint) hints.Insert(0, hint);
+            return hints;
+        }
+
+        /// <summary>A mesh collider whose mesh is missing (a file that was deleted or never
+        /// committed) is drawn like everything else and stops nobody. Unity says nothing.</summary>
+        static string CollidersWithoutMesh(IReadOnlyList<ITelemetrySource> bots)
+        {
+            var all = UnityEngine.Object.FindObjectsByType<MeshCollider>(FindObjectsSortMode.None)
+                .Where(c => c.enabled && !bots.Contains(c.GetComponentInParent<ITelemetrySource>())).ToList();
+            var names = all.Where(c => c.sharedMesh == null).Select(c => c.name).OrderBy(n => n, StringComparer.Ordinal).ToList();
+            if (names.Count == 0) return null;
+            var kinds = names.Distinct().ToList();
+            var more = kinds.Count > 5 ? $" and {kinds.Count - 5} more names" : "";
+            return $"MeshCollider without a mesh, so without collision: {string.Join(", ", kinds.Take(5))}{more} " +
+                   $"({names.Count} of {all.Count})";
         }
 
         /// <summary>Never set. A destroyed object (a pickup somebody took) also compares equal to

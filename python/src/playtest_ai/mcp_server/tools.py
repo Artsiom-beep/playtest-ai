@@ -23,6 +23,7 @@ from playtest_ai.analysis.heatmap import render_heatmap
 from playtest_ai.analysis.mechanics import check_rules as check_mechanics
 from playtest_ai.analysis.mechanics import parse_rules, rule_checks
 from playtest_ai.analysis.npc import npc_metrics
+from playtest_ai.analysis.out_of_bounds import falls_nobody_caught
 from playtest_ai.analysis.visual import find_visual_bugs
 from playtest_ai.bridge import UnityClient
 from playtest_ai.config import run_path, runs_dir
@@ -97,6 +98,26 @@ def _world_notes(run: RunData, event: str) -> list[str]:
     return run.events.filter(pl.col("name") == event)["subject"].drop_nulls().to_list()
 
 
+# Falls out of the world per bot and minute. One bad hole costs a bot about one; a bot that no
+# floor holds falls every 3 seconds.
+HOPELESS_FALLS = 6.0
+
+
+def _cannot_stand(run: RunData) -> list[str]:
+    """Then the run says nothing about the level, and its many findings even less."""
+    if run.events.is_empty() or run.frames.is_empty():
+        return []
+    falls = run.events.filter(pl.col("name") == "fell_out_of_world").height
+    minutes = float(run.frames["t"].max()) / 60 * run.frames["bot_id"].n_unique()  # type: ignore[arg-type]
+    if falls < HOPELESS_FALLS * minutes:
+        return []
+    return [
+        f"the bots fell out of the world {falls} times: most of them could not stand on the level, "
+        "so do not trust this run's findings. Is the game's player in the scene (tag 'Player' or a "
+        "PlayerBody)? Bots take its layer and start near it."
+    ]
+
+
 def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
     run, findings, bugs, visual = _analyse(run_path(_check_run_id(run_id)), include_anomalies)
     result: dict[str, Any] = {
@@ -114,8 +135,10 @@ def find_bugs(run_id: str, include_anomalies: bool = True) -> dict[str, Any]:
         # Errors and exceptions of the game's own scripts while the bots played.
         "game_errors": _game_errors(run),
     }
-    if warnings := _world_notes(run, "setup_problem"):
+    if warnings := _cannot_stand(run) + _world_notes(run, "setup_problem"):
         result["warnings"] = warnings
+    if falls := falls_nobody_caught(run.frames, run.events):
+        result["fell_out_of_world"] = falls
     # Reachable floor where no bot was: aim the next run there.
     if gaps := not_visited(run.frames, run.walkable, run.visible_boxes):
         result["not_visited"] = gaps

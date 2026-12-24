@@ -7,9 +7,11 @@ from playtest_ai.analysis import (
     find_fall_through,
     find_invisible_collisions,
     find_trapped,
+    only_in_control,
 )
 from playtest_ai.evaluation import evaluate
-from playtest_ai.telemetry.schema import VisibleBox
+from playtest_ai.telemetry.loader import EVENT_SCHEMA, RunData
+from playtest_ai.telemetry.schema import SCHEMA_VERSION, Meta, VisibleBox
 
 Row = tuple[float, float, float, float, bool, float]  # t, x, y, z, grounded, input magnitude
 
@@ -135,3 +137,65 @@ def test_secondary_symptom_counts_for_precision_not_recall() -> None:
     res = evaluate([stuck], [wall])
     assert res.precision == 1.0
     assert res.recall == 0.0
+
+
+def _dies_and_sinks(control_events: bool) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """A bot walks on a drawn floor, dies at 3 s, its body sinks through and lies there until the
+    game puts it back at 20 s."""
+    rows: list[Row] = []
+    for i in range(240):
+        t = i / 8
+        dead = 3.0 <= t < 20.0
+        y = max(1.0 - 4.0 * (t - 3.0), -4.0) if dead else 1.0
+        x = 3.0 if dead else (t if t < 3 else (t - 20.0) * 0.5)
+        rows.append((t, x, y, 0.0, not dead or y <= -4.0, 1.0))
+    log = [(20.0, "b", "teleport", None, None)]
+    if control_events:
+        log += [(3.0, "b", "control_lost", None, None), (20.0, "b", "control_back", None, None)]
+    return _frames(rows), pl.DataFrame(log, schema=EVENT_SCHEMA, orient="row").sort("t")
+
+
+def test_a_dead_character_is_not_a_bug():
+    floor = VisibleBox(name="Swamp", min=(-20, -0.5, -20), max=(20, 0, 20))
+    meta = Meta(
+        run_id="r",
+        schema_version=SCHEMA_VERSION,
+        scene="s",
+        started_at="2026-12-24T00:00:00Z",
+        tick_hz=8,
+        bot_count=1,
+        kill_y=-50.0,
+    )
+    found = {}
+    for told in (False, True):
+        frames, events = _dies_and_sinks(told)
+        run = RunData(meta, [], [floor], frames, events)
+        found[told] = {f.kind for f in find_all(run, include_anomalies=False)}
+    assert {"stuck", "fall_through"} <= found[False]  # without the events it does look like bugs
+    assert found[True] == set()
+
+
+def test_walking_off_a_rock_is_not_a_hole():
+    """The rock's box is larger than the rock: its edge is somewhere inside the box."""
+    rows: list[Row] = [(i / 8, i / 8 * 4, 1.0, 0.0, True, 1.0) for i in range(17)]  # to x = 8
+    rows += [(2 + i / 8, 8 + i / 16, 1.0 - 5 * (i / 8) ** 2, 0.0, False, 1.0) for i in range(1, 14)]
+    rows += [(4 + i / 8, 9.0, -14.0, 0.0, True, 1.0) for i in range(8)]
+    rock = VisibleBox(name="Rock", min=(-20, -4, -20), max=(20, 0, 20), tilted=True)
+    solid = rock.model_copy(update={"tilted": False})
+    none = pl.DataFrame(schema=EVENT_SCHEMA)
+    assert find_fall_through(_frames(rows), -50.0, visible_boxes=[solid], events=none)
+    assert not find_fall_through(_frames(rows), -50.0, visible_boxes=[rock], events=none)
+
+
+def test_control_spans_are_per_bot_and_end_with_a_respawn():
+    frames = pl.DataFrame({"t": [0.0, 1.0, 2.0, 3.0] * 2, "bot_id": ["a"] * 4 + ["b"] * 4})
+    events = pl.DataFrame(
+        [(1.0, "a", "control_lost", None, None), (3.0, "a", "respawn", None, None)],
+        schema=EVENT_SCHEMA,
+        orient="row",
+    )
+    kept = only_in_control(frames, events)
+    assert kept.filter(pl.col("bot_id") == "a")["t"].to_list() == [0.0, 3.0]
+    assert kept.filter(pl.col("bot_id") == "b").height == 4
+    # Never given back: nothing after it counts.
+    assert only_in_control(frames, events.head(1)).filter(pl.col("bot_id") == "a").height == 1

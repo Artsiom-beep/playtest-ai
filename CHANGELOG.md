@@ -20,6 +20,9 @@ First public version.
   without bots, the largest pieces of floor nobody visited.
 - **Copes with games made for one player:** pauses and scene changes do not end a run, a run that
   cannot start says why, script fields that point at nothing are listed.
+- **Starts where the player starts,** on the player's layer: scenery around a level and layer
+  collision rules no longer send bots to the wrong place or through the floor.
+- **Finds without rules:** colliders whose mesh is missing, and edges where a player would fall forever.
 - **MCP server:** an AI agent can start runs, read findings, state its own rules, compare builds
   and make reports.
 - **Learning agents:** PPO + curiosity explorer, companion NPC (BC + GAIL, then PPO).

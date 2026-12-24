@@ -154,3 +154,37 @@ def test_find_bugs_lists_empty_references_and_places_without_bots(data_dir: Path
     assert result["empty_references"] == ["Barrier.wall on Shrine"]
     assert result["not_visited"][0]["position"] == [502.0, 1.0, 500.0]
     assert result["coverage"]["floor_coverage"] == 0.0
+
+
+def test_find_bugs_says_when_bots_cannot_stand_on_the_level(data_dir: Path) -> None:
+    """In a stranger's game the bots were on a layer that fell through every floor: 70 'bugs'."""
+    from playtest_ai.synthetic import generate_run
+
+    file = generate_run(data_dir / "runs", run_id="falls", bots=4, duration_s=20.0)
+    assert "warnings" not in tools.find_bugs("falls")
+    with file.open("a", encoding="utf-8") as fh:
+        for t in range(1, 19, 3):
+            for b in range(4):
+                fh.write(
+                    f'{{"type":"event","t":{t},"bot_id":"late_{b}","name":"fell_out_of_world"}}\n'
+                )
+    (warning,) = tools.find_bugs("falls")["warnings"]
+    assert "26 times" in warning and "layer" in warning
+
+
+def test_find_bugs_says_where_bots_fell_off_the_level_and_the_game_let_them(data_dir: Path) -> None:
+    """In a stranger's game 336 falls in 5 runs ended in nothing: no death, no respawn."""
+    from playtest_ai.synthetic import generate_run
+
+    file = generate_run(data_dir / "runs", run_id="edge", bots=1, duration_s=20.0)
+    frame = (
+        '{{"type":"frame","t":{t},"bot_id":"{b}","pos":[{x},{y},7],"vel":[0,0,0],'
+        '"grounded":{g},"input":[1,0,0],"fps":60}}\n'
+    )
+    with file.open("a", encoding="utf-8") as fh:
+        for b in ("c1", "c2"):
+            fh.write(frame.format(t=1, b=b, x=100, y=1, g="true"))
+            fh.write(frame.format(t=2, b=b, x=103, y=-20, g="false"))
+            fh.write(f'{{"type":"event","t":3,"bot_id":"{b}","name":"fell_out_of_world"}}\n')
+    places = tools.find_bugs("edge")["fell_out_of_world"]["places"]
+    assert {"left_floor_at": (100.0, 1.0, 7.0), "falls": 2, "bots": 2} in places

@@ -13,7 +13,7 @@ this to AI agents. The same data trains NPCs (ML-Agents: BC + GAIL, then PPO).
 - `unity/Assets/PlaytestAI/Runtime`: game-side code (`PlaytestAI.Runtime` asmdef)
 - `unity/Assets/PlaytestAI/Editor`: `ArenaBuilder` (level from code), `CourtyardBuilder` (a second, "foreign" level: no session, spawns or planted bugs), `Bridge/PlaytestBridgeServer` (HTTP for MCP)
 - `unity/Assets/PlaytestAI/Runtime/Mechanics`: levers, doors, keys (`Interactable`); games report mechanics with `PlaytestEvents.Log`, scenes enable bot actions with `PlaytestActions`; `MechanicsLabBuilder` builds the mechanics test level
-- `unity/Assets/PlaytestAI/Runtime/Session`: `PlayArea`, `SpawnFinder`, `PlaytestBootstrap` (a playtest in any scene); `Runtime/BugInjection/BugInjector` (random bugs in any scene)
+- `unity/Assets/PlaytestAI/Runtime/Session`: `PlayArea`, `GamePlayer` (where the game's player stands, its layer), `SpawnFinder`, `PlaytestBootstrap` (a playtest in any scene); `Runtime/BugInjection/BugInjector` (random bugs in any scene)
 - `unity/Assets/PlaytestAI/Tests/EditMode`: NUnit tests
 - `python/src/playtest_ai`: `telemetry` (schema + loader), `analysis` (detectors), `vision` (screenshots, cell features, visual classifier), `evaluation`, `reports`, `bridge`, `mcp_server`
 - `python/src/playtest_ai/knowledge.py` + `unity/.../Bots/GoalPlan.cs`: per-scene knowledge (goals, rules, source hashes) in `<data dir>/knowledge/`; goals name kinds of objects, never positions or suspected bugs

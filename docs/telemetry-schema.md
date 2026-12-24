@@ -10,10 +10,10 @@ instead.
 |---|---|---|
 | `meta` | first line, once | `schema_version`, `run_id`, `scene`, `build`, `source` (`unity`/`synthetic`), `started_at` (ISO UTC), `tick_hz`, `bot_count`, `kill_y`, `play_area` [min x, min z, max x, max z] (optional), `bots_collide` (written only when `false`: bots pass through each other) |
 | `planted_bug` | after meta, 0..n | `bug_id`, `kind` (`stuck_trap`, `collider_hole`, `invisible_wall`, `physics_spike`, `perf_hotspot`; visual: `missing_material`, `render_hole`, `stretched_texture`; mechanics: `broken_trigger`, `item_not_consumed`, `wall_clip`), `center` [x,y,z], `radius` |
-| `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots; `dynamic: true` (optional) for parts that move or come and go, such as doors and pickups (`IDynamicPart`, or anything with a Rigidbody or Animator): their box is where they were at the start; `tilted: true` (optional) for objects leaning by more than 5°, whose box is much bigger than they are |
+| `visible_box` | after meta, 0..n | `name`, `min` [x,y,z], `max` [x,y,z]: world AABB of every enabled Renderer except bots; `dynamic: true` (optional) for parts that move or come and go, such as doors and pickups (`IDynamicPart`, or anything with a Rigidbody or Animator): their box is where they were at the start; `tilted: true` (optional) for objects that do not fill their box: leaning by more than 5°, or covering less than 85% of it seen from any side (a rock, a round floor, a door frame) |
 | `walkable` | after `visible_box`, 0..1 | `points` [[x,y,z], …]: where a bot could stand (capsule centres, 2 m grid) on the floor this run was about: the connected part of the level, or only the surroundings of `around`. Not written for a level with its own spawn points (test arena) |
 | `frame` | every tick, per bot | `t` (game seconds since start), `bot_id`, `pos` [x,y,z] (capsule centre), `vel` [x,y,z], `grounded`, `input` [move_x, move_z, jump], `fps` (real, unscaled) |
-| `event` | on occurrence | `t`, `bot_id`, `name` (`jump`, `launched`, `fell_out_of_world`, `gave_up`, `respawn`, `teleport`, `dash`, …), `data` (optional): game events from `PlaytestEvents.Log` carry `subject` (which object, e.g. `Door_B`) and `value` (a number after the event, e.g. the key count); `bot_id` is `world` for events no character caused |
+| `event` | on occurrence | `t`, `bot_id`, `name` (`jump`, `launched`, `fell_out_of_world`, `gave_up`, `respawn`, `teleport`, `control_lost` / `control_back` (dead, stunned, cutscene: detectors skip the frames between), `dash`, …), `data` (optional): game events from `PlaytestEvents.Log` carry `subject` (which object, e.g. `Door_B`) and `value` (a number after the event, e.g. the key count); `bot_id` is `world` for events no character caused |
 
 Bot ids: `bot_XX` for `random` / `explorer` runs. `npc` / `npc_teacher` runs spawn pairs
 `leader_XX` (random walker playing the "player") and `npc_XX` (its companion); `meta.bot_count`
@@ -67,6 +67,7 @@ it moves, 15° down, 70° FOV). One line per shot, `"type":"shot"`:
 ```
 
 ## Changelog
+- **v2, additive**: events `control_lost`, `control_back`; `visible_box.tilted` also for objects that are not box-shaped.
 - **v2, additive**: `walkable`; world event `empty_reference` (subject = a field of a game script that points at nothing, e.g. `Barrier.wall on 'Shrine' (1 of 1)`); `error` in `run_complete.json`.
 - **v2, additive**: `visible_box.tilted`; world event `setup_problem` (subject = what the run could not do as asked, or a part of the level without bots).
 - **v2, additive**: `event.data` `subject`/`value` for game events; `visible_box.dynamic`; mechanics planted kinds.
