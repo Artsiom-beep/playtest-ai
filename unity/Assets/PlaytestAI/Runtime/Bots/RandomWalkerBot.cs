@@ -68,6 +68,15 @@ namespace PlaytestAI.Bots
         bool _climb; // the detour leads up on something
         float _leapUntil; // from up there straight at the goal, over whatever is in the way
 
+        // A goal that cannot be reached (a shut door, a rock that only looks climbable) keeps pulling
+        // a bot back to the same spot, and there it looks trapped. A player walks off and comes back
+        // later. A bot that really is trapped cannot walk off, so it is still found.
+        const float TurnAwayAfter = 6f, TurnAwayFromClimbAfter = 10f, TurnAwayMetres = 6f, TurnAwaySeconds = 10f;
+        Vector3 _hereAt;
+        float _hereSince;
+        bool _turnedAway;
+        float _turnedAwayAt;
+
         GoalPlan _plan;
         bool _wander = true, _onGoal;
         PlaytestAI.Mechanics.Interactable _targetObject;
@@ -107,6 +116,9 @@ namespace PlaytestAI.Bots
             _plan?.Reset();
             _anchor = transform.position;
             _anchorSince = Time.time;
+            _hereAt = transform.position;
+            _hereSince = Time.time;
+            _turnedAway = false;
             _blockedFor = 0f;
             if (_rng != null) PickTarget();
         }
@@ -120,7 +132,7 @@ namespace PlaytestAI.Bots
         void PickTarget(Vector3? blockedDirection = null)
         {
             // Goal bots: goals and random places take turns; blocked = a random place first.
-            if (_plan != null && blockedDirection == null && !_wander && _plan.Begin())
+            if (_plan != null && !_turnedAway && blockedDirection == null && !_wander && _plan.Begin())
             {
                 _wander = true;
                 _targetObject = null;
@@ -155,6 +167,11 @@ namespace PlaytestAI.Bots
             _blockedFor = 0f;
             _targetObject = null;
             _climb = false;
+            if (_turnedAway)
+            {
+                _target = PlaceAwayFrom(_hereAt);
+                return;
+            }
             // A curious player goes to things that look usable. All of them, buggy or not:
             // nothing here knows which ones are broken. (No RNG draw without interactables,
             // so runs of scenes without them are unchanged.)
@@ -188,6 +205,23 @@ namespace PlaytestAI.Bots
                 0f,
                 Mathf.Lerp(arena.min.z, arena.max.z, (float)_rng.NextDouble()));
         }
+
+        /// <summary>A random place at least <see cref="TurnAwayMetres"/> from a spot, if there is one
+        /// that a route leads to.</summary>
+        Vector3 PlaceAwayFrom(Vector3 spot)
+        {
+            var place = RandomPlace();
+            for (var i = 0; i < 10; i++, place = RandomPlace())
+            {
+                if (Flat(place - spot).magnitude < TurnAwayMetres) continue;
+                if (routes == null || !routes.Ready) break;
+                _way.Clear();
+                if (routes.Find(Feet(transform.position), place, _way)) break;
+            }
+            return place;
+        }
+
+        readonly System.Collections.Generic.List<Vector3> _way = new System.Collections.Generic.List<Vector3>();
 
         static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
 
@@ -250,6 +284,35 @@ namespace PlaytestAI.Bots
             return left.magnitude < 0.3f || (left.magnitude < 1.5f && Vector3.Dot(left, Flat(corner - _cornerFrom)) < 0f);
         }
 
+        void TurnAwayIfHeldUp(Vector3 pos)
+        {
+            var gone = Flat(pos - _hereAt).magnitude;
+            if (_turnedAway)
+            {
+                if (gone < TurnAwayMetres && Time.time - _turnedAwayAt < TurnAwaySeconds) return;
+                _turnedAway = false;
+                _wander = false; // and back to the goal
+            }
+            else if (gone < 2.5f)
+            {
+                // Getting up on something takes longer, and is how players get over a wall.
+                var climbing = _climb || (_onGoal && Time.time < _leapUntil);
+                if (Time.time - _hereSince < (climbing ? TurnAwayFromClimbAfter : TurnAwayAfter)) return;
+                _turnedAway = true;
+                _turnedAwayAt = Time.time;
+                _leapUntil = 0f;
+            }
+            else
+            {
+                _hereAt = pos;
+                _hereSince = Time.time;
+                return;
+            }
+            _hereSince = Time.time;
+            if (!_turnedAway) _hereAt = pos;
+            PickTarget();
+        }
+
         void Update()
         {
             if (_rng == null) return;
@@ -273,12 +336,15 @@ namespace PlaytestAI.Bots
                 {
                     _blockedFor = 0f;
                     _progressSince = Time.time;
+                    _hereSince = Time.time; // waiting is not being held up
                     _motor.SetInput(Vector2.zero, false);
                     return;
                 }
                 if (_plan.Target != null) _target = _plan.Target.position;
                 else PickTarget(); // finished or given up
             }
+
+            if (_plan != null) TurnAwayIfHeldUp(pos);
 
             var to = _target - pos;
             to.y = 0f;
@@ -291,7 +357,7 @@ namespace PlaytestAI.Bots
                 to.y = 0f;
             }
             // A detour from an unfinished goal is short.
-            var patience = _climb ? ClimbSeconds : _plan?.Target != null ? DetourSeconds
+            var patience = _climb ? ClimbSeconds : _turnedAway ? TurnAwaySeconds : _plan?.Target != null ? DetourSeconds
                 : routes != null ? RouteTargetSeconds : retargetAfterSeconds;
             var there = to.magnitude < 0.75f && (!_climb || Feet(pos).y > _target.y - 0.4f);
             if (!_onGoal && (there || Time.time - _targetSetAt > patience))
@@ -315,7 +381,7 @@ namespace PlaytestAI.Bots
             if (_motor.canDash && (_blockedFor > jumpWhenBlockedAfter ||
                                    _rng.NextDouble() < dashChancePerSecond * Time.deltaTime))
                 _motor.Dash(new Vector3(to.x, 0f, to.z)); // blocked: players try to dash past it
-            if (_plan != null || Flat(pos - _progressAt).magnitude > NowhereMetres)
+            if ((_plan != null && !_turnedAway) || Flat(pos - _progressAt).magnitude > NowhereMetres)
             {
                 _progressAt = pos;
                 _progressSince = Time.time;

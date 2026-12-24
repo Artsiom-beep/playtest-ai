@@ -130,7 +130,7 @@ and call `save_knowledge`:
   only means "was there".
 - Optional: `interact` (press the interact button), `stay_s` (wait there).
 
-Half of the bots follow the goals, least tested first; the others keep wandering. `find_bugs`
+A bot that gets nowhere near its goal for 6 s walks off and tries again later. Half of the bots follow the goals, least tested first; the others keep wandering. `find_bugs`
 checks the rules on every run. `get_knowledge` shows what runs have tested since, and
 `stale_files` when scripts changed. The file is `PlaytestData/knowledge/<scene>.json`: commit it
 (ignore `PlaytestData/*` but not `PlaytestData/knowledge/`). A full example:

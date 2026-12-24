@@ -169,6 +169,92 @@ namespace PlaytestAI.Tests
             Assert.AreEqual(0, entered);
         }
 
+        /// <summary>Says it is moving while it pushes at a wall, as the player of a stranger's game did.</summary>
+        class TremblingMotor : BotMotor
+        {
+            public override Vector3 Velocity => new Vector3(Input.x, 0f, Input.y) * 3f;
+        }
+
+        /// <summary>Bots with a goal behind closed walls. Returns the longest time one of them stayed
+        /// within 2.5 m (what `stuck` in the Python detectors looks at).</summary>
+        IEnumerator PlayGoalOutOfReach(Vector3 start, float spread, int count, System.Action<float> onLongest)
+        {
+            _routes.Build(Area, null);
+            var goal = new PlaytestGoal { name = "altar" };
+            goal.steps.Add(new GoalStep { go_to = "Altar" });
+            var bots = new List<BotBody>();
+            for (var i = 0; i < count; i++)
+            {
+                var bot = new GameObject("bot_" + i);
+                _made.Add(bot);
+                bot.transform.position = start + Vector3.right * (count > 1 ? spread * i / (count - 1) : 0f);
+                bot.AddComponent<Rigidbody>();
+                bot.AddComponent<CapsuleCollider>().height = 2f;
+                bots.Add(i % 2 == 0 ? bot.AddComponent<BotMotor>() : bot.AddComponent<TremblingMotor>());
+                bots[i].botId = bot.name;
+                var walker = bot.AddComponent<RandomWalkerBot>();
+                walker.seed = i + 1;
+                walker.routes = _routes;
+                walker.goals = new[] { goal };
+                walker.giveUpAfter = 1000f; // measured here instead
+                walker.arena = new Bounds(Vector3.zero, new Vector3(18f, 10f, 18f));
+            }
+            BotBody.IgnoreEachOther(bots);
+            var at = bots.Select(b => b.transform.position).ToArray();
+            var since = bots.Select(_ => Time.time).ToArray();
+            var longest = 0f;
+            Time.timeScale = 10f;
+            for (var end = Time.time + 60f; Time.time < end;)
+            {
+                yield return new WaitForFixedUpdate();
+                for (var i = 0; i < count; i++)
+                {
+                    var moved = bots[i].transform.position - at[i];
+                    moved.y = 0f;
+                    if (moved.magnitude > 2.5f)
+                    {
+                        at[i] = bots[i].transform.position;
+                        since[i] = Time.time;
+                    }
+                    longest = Mathf.Max(longest, Time.time - since[i]);
+                }
+            }
+            Time.timeScale = 1f;
+            onLongest(longest);
+        }
+
+        void Walls(Vector3 centre, float half)
+        {
+            Box("WallS", centre + new Vector3(0f, 2f, -half), new Vector3(2f * half + 0.5f, 4f, 0.5f));
+            Box("WallN", centre + new Vector3(0f, 2f, half), new Vector3(2f * half + 0.5f, 4f, 0.5f));
+            Box("WallW", centre + new Vector3(-half, 2f, 0f), new Vector3(0.5f, 4f, 2f * half));
+            Box("WallE", centre + new Vector3(half, 2f, 0f), new Vector3(0.5f, 4f, 2f * half));
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator Bots_TurnAwayFromAGoalTheyCannotReach()
+        {
+            Box("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            Walls(new Vector3(0f, 0f, 4f), 4f);
+            Box("Altar", new Vector3(0f, 0.25f, 4f), new Vector3(0.8f, 0.5f, 0.8f));
+            var longest = 0f;
+            yield return PlayGoalOutOfReach(new Vector3(-7f, 1.1f, -7f), 14f, 12, t => longest = t);
+            // One bot is "stuck" after 12 s (python: find_trapped); a climb may take 10 s.
+            TestContext.WriteLine($"longest {longest:F1} s");
+            Assert.That(longest, Is.LessThan(12f), "a shut door looks like a trap");
+        }
+
+        [UnityTest, Timeout(60000)]
+        public IEnumerator ABotInATrap_StaysThere()
+        {
+            Box("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(20f, 1f, 20f));
+            Walls(new Vector3(-6f, 0f, -6f), 1.4f);
+            Box("Altar", new Vector3(5f, 0.25f, 5f), new Vector3(0.8f, 0.5f, 0.8f));
+            var longest = 0f;
+            yield return PlayGoalOutOfReach(new Vector3(-6f, 1.1f, -6f), 0f, 1, t => longest = t);
+            Assert.That(longest, Is.GreaterThan(50f), "a real trap must still be found");
+        }
+
         [UnityTest, Timeout(30000)]
         public IEnumerator APlace_IsLeftOnlyWhenTwiceAsFar()
         {

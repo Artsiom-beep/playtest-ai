@@ -361,14 +361,18 @@ acid pools (about 350 lines of adapter and events, work on a copy).
   was opened. `find_bugs` now lists such places, and colliders whose mesh is missing (28 there; that was
   one of the two suspicions).
 - On 5 new seeds per level, false falls and wall clips went from 16 to 0. What is left is `stuck`, about
-  3 per run, mostly at shut doors and in corners.
+  3 per run, at shut doors and between rocks.
+- Bots with a goal now walk off when they get nowhere for 6 s, and come back later. The false finding at
+  one shut door (7 of 10 runs before) is gone in 10 runs, and bots with goals get caught half as often. The
+  total fell less: 28 to 22 on the same 10 seeds, 26 on 10 new ones. The rest is mostly pockets between
+  rocks that about half of the bots did not get out of; nobody has checked these by hand.
 
 ## Limitations
 
 - **Two strangers' games are two samples,** with 4 of 6 and 0 of 2 suspected bugs found blind. An agent
   still had to write the adapter, the events and the rules.
-- **On an unknown game most `stuck` findings are false:** bots push against doors that are meant to be
-  shut. Filtering by "somebody else walked out" was measured and dropped: it hid half of the real traps.
+- **On an unknown game many `stuck` findings are false or unclear,** 2 to 3 per run: bots are clumsier
+  than players on rough ground. Filtering by "somebody else walked out" was measured and dropped: it hid half of the real traps.
 - **Bots do not play to win.** They follow single goals from the knowledge base; without one they
   use mechanics by accident. `find_bugs` lists the rules no bot tested.
 - **Mechanics need hooks.** Rules only see what the game reports with `PlaytestEvents.Log`, and
@@ -495,6 +499,7 @@ The model is still below its teacher.
 - [x] **Phase 14: a stranger's game.** 4 of 6 bugs suspected from its code found before the list was opened, plus 2 not on it; unconnected parts of a level, warnings to the agent, events that never came, far fewer false `stuck` findings (162 → 25 in 55 stored runs); fresh seeds 151–155, recall / precision: arena 100% / 97%, mechanics 100% / 100%, courtyard 95% / 96%
 - [x] **Phase 15: less noise on unknown games.** Physics findings are measured against what is usual in that very game (158 stored runs: false ones 54 → 0, all 73 real ones kept); pauses and scene changes no longer end a run; empty script fields, floor nobody visited; fresh seeds 171–175, recall / precision: arena 100% / 100%, mechanics 100% / 100%, courtyard 95% / 96%
 - [x] **Phase 16: a larger stranger's game.** Bots start where the player stands and on its layer; deaths and cutscenes are no findings; shapes that do not fill their box are no evidence (false falls and clips 16 → 0 in 10 runs); edges nobody guards and colliders without a mesh are reported; fresh seeds 181–185, recall / precision: arena 96% / 97% (the old code gives the same on these seeds), mechanics 100% / 100%, courtyard 95% / 96%
+- [x] **Phase 17: bots that turn away.** A bot whose goal cannot be reached leaves after 6 s (10 s while climbing) and returns later; a bot in a real trap cannot leave and is still found. Example game unchanged: 6.5 of 7 bugs per run (seeds 186–215); arena runs identical frame by frame
 - [ ] **Next.** More games by other people; regression gate on a CI runner with a Unity license; a CNN on the cells to compare with the hand-made features
 
 ## Repository layout

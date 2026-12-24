@@ -22,6 +22,7 @@ First public version.
   cannot start says why, script fields that point at nothing are listed.
 - **Starts where the player starts,** on the player's layer: scenery around a level and layer
   collision rules no longer send bots to the wrong place or through the floor.
+- **Bots turn away** from a goal they cannot reach and try again later, so a shut door looks less like a trap.
 - **Finds without rules:** colliders whose mesh is missing, and edges where a player would fall forever.
 - **MCP server:** an AI agent can start runs, read findings, state its own rules, compare builds
   and make reports.
