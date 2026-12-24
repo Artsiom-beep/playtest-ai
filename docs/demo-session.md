@@ -31,7 +31,7 @@ bots push against the door that no longer opens.
 
 This level has planted bugs, so the result is also scored: 3 of 3 found,
 4 of 4 findings correct. This is one good run; averages over
-several runs are in the README and are lower (70% precision on this level).
+several runs are in [results.md](results.md) and are lower (70% precision on this level).
 
 ## 3. Check something of your own
 

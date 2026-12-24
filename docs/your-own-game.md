@@ -231,7 +231,7 @@ the game's own objects without a material are hidden, or the model would learn t
 
 ## What to expect
 
-Ember Keeper, ten runs of 240 s (details and caveats in the [README](../README.md#a-separate-game)):
+Ember Keeper, ten runs of 240 s (details and caveats in the [results](results.md#a-separate-game)):
 
 | Bug | How | Found in |
 |---|---|---|
@@ -245,7 +245,7 @@ Ember Keeper, ten runs of 240 s (details and caveats in the [README](../README.m
 | Brazier that needs 2 embers instead of 1 | rule `expect_after` | 4 of 10 |
 
 With saved knowledge (seeds 91–100) the brazier and the vault were found in 10 of 10 runs instead
-of 6 and 7; see the [README](../README.md#knowledge-base-per-project).
+of 6 and 7; see the [results](results.md#knowledge-base-per-project).
 
 Integration took two lines (section 3) and seven `PlaytestEvents.Log` calls. Not covered: whether the
 game can be won, UI, sound, multiplayer, or controls, since bots do not use your player controller.
